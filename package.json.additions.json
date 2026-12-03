@@ -1,0 +1,20 @@
+{
+  "_comment": "Scripts to merge into your root package.json. devDependencies lists only what the scan layer adds.",
+  "scripts": {
+    "a11y:validate-ruleset": "node packages/a11y-triage/dist/cli.js validate-ruleset",
+    "a11y:validate-suppressions": "node packages/a11y-triage/dist/cli.js validate-suppressions",
+    "a11y:validate-scans": "node packages/a11y-triage/dist/cli.js validate-scans",
+    "a11y:preflight": "node packages/a11y-triage/dist/cli.js preflight",
+    "a11y:triage": "node packages/a11y-triage/dist/cli.js run",
+    "a11y:triage:dry": "node packages/a11y-triage/dist/cli.js run --dry-run",
+    "a11y:verify-audit": "node packages/a11y-triage/dist/cli.js verify-audit",
+    "a11y:review": "node packages/a11y-triage/dist/cli.js review",
+    "a11y:eval": "node packages/a11y-triage/dist/cli.js eval",
+    "a11y:eval-seed": "node packages/a11y-triage/dist/cli.js eval-seed",
+    "a11y:build-triage": "cd packages/a11y-triage && npm ci && npm run build"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.0",
+    "axe-core": "^4.10.0"
+  }
+}

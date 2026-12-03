@@ -1,0 +1,41 @@
+{
+  "_comment": "Test data is synthetic, so this exists as a standing control rather than a present need. Values of attributes whose name matches attributeNames, and the text content of elements matching textSelectors, are replaced with [REDACTED] before any evidence is written to disk or sent to Bedrock.",
+  "attributeNames": [
+    "value",
+    "data-ssn",
+    "data-account",
+    "data-dob",
+    "data-email",
+    "data-phone",
+    "data-member-id",
+    "autocomplete-value"
+  ],
+  "inputNamePatterns": [
+    "(?i)ssn",
+    "(?i)social",
+    "(?i)passw",
+    "(?i)secret",
+    "(?i)token",
+    "(?i)dob",
+    "(?i)birth",
+    "(?i)account(number|no)?",
+    "(?i)routing",
+    "(?i)card(number|no)?",
+    "(?i)cvv"
+  ],
+  "textSelectors": [],
+  "freeTextPatterns": [
+    {
+      "name": "ssn",
+      "pattern": "\\b\\d{3}-\\d{2}-\\d{4}\\b"
+    },
+    {
+      "name": "email",
+      "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
+    },
+    {
+      "name": "cardish",
+      "pattern": "\\b(?:\\d[ -]*?){13,16}\\b"
+    }
+  ]
+}

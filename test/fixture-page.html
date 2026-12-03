@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AIDE-508 scan layer fixture</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#fff; color:#111; margin:0; padding:24px; }
+  .low-contrast { color:#a3a3a3; background:#ffffff; font-size:14px; }
+  .icon-btn { width:28px; height:28px; border:1px solid #ccc; background:#eee; }
+  .panel { padding:12px; border:1px solid #ddd; margin:12px 0; }
+  .hidden-panel { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Benefits portal fixture</h1>
+</header>
+
+<main id="main-content">
+  <form aria-label="Sign in" id="signin">
+    <!-- 1. color-contrast: 4.54:1 required, this is ~4.54 below -->
+    <p class="low-contrast" data-testid="contrast-note">Your session will expire in 5 minutes.</p>
+
+    <!-- 2. label: input with no accessible name -->
+    <input type="text" id="username" data-testid="username-field">
+
+    <!-- 3. button-name: icon-only button with no accessible name -->
+    <button class="icon-btn" data-testid="menu-toggle"></button>
+
+    <!-- 4a. a truly disabled low-contrast control: axe correctly does NOT flag this -->
+    <button class="low-contrast" data-testid="cancel-btn" disabled>Cancel</button>
+
+    <!-- 4b. aria-disabled icon button with no name: button-name fires, and the evidence
+             must surface the aria-disabled state for the rubric to reason about. -->
+    <button class="icon-btn" data-testid="submit-btn" aria-disabled="true"></button>
+
+    <!-- 5. redaction target: unlabelled sensitive field carrying a value, so the node is
+            captured by the label rule and its markup goes through redaction -->
+    <input type="text" name="applicantSsn" value="123-45-6789">
+
+    <!-- 6. free-text PII inside a flagged (low-contrast) node -->
+    <p class="low-contrast" data-testid="contact">Questions? Email caseworker.jane@agency.example or call about 123-45-6789.</p>
+  </form>
+
+  <!-- 7. image-alt -->
+  <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" width="40" height="40">
+
+  <div class="panel hidden-panel" id="offscreen">
+    <p class="low-contrast">Hidden panel text that should not be measured the same way.</p>
+  </div>
+</main>
+
+<footer>
+  <p>Fixture footer</p>
+</footer>
+</body>
+</html>

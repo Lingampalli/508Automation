@@ -1,0 +1,196 @@
+// AIDE-508 - PARENT JOB additions
+//
+// The parent waits for its children, then triages everything once. This is where Bedrock
+// is called, where suppressions are applied, and where the review page is published.
+//
+// Why here and not in the children: the same component failing on eight pages arrives as
+// eight nodes with one fingerprint. Triaging in the parent means one model call for that
+// finding instead of eight, one coherent review queue instead of N partial ones, and one
+// audit chain per build.
+
+def EFS_JOBS    = '/jenkins-efs/aws-backup-restore_2024-12-04T20-26-55-476763583Z/jenkins/jobs'
+def PARENT_JOB  = 'epsi-portal-playwright-automation-pipelin'
+
+// The verdict cache MUST live outside any build folder, or build rotation deletes it and
+// every run pays the model again for findings that have not changed.
+def A11Y_CACHE  = '/jenkins-efs/a11y-cache'
+
+environment {
+  BUILD_DIR            = "${EFS_JOBS}/${PARENT_JOB}/builds/${env.BUILD_NUMBER}"
+  A11Y_OUT_DIR         = "${BUILD_DIR}/a11y"
+  A11Y_CACHE_DIR       = "${A11Y_CACHE}"
+  A11Y_BUILD_NUMBER    = "${env.BUILD_NUMBER}"
+
+  // Bedrock. The region is yours; the endpoint is the bedrock-runtime interface endpoint
+  // in the same VPC, which is why no NAT egress is needed.
+  AWS_REGION             = 'us-east-1'
+  A11Y_BEDROCK_ENDPOINT  = 'https://bedrock-runtime.us-east-1.amazonaws.com'
+
+  // Deliberately NOT defaulted anywhere in code: the model identity is recorded in every
+  // verdict and in the evidence pack, so it has to be a conscious choice that someone
+  // signs off. Set this to your model id or, preferably, a cross-region inference
+  // profile ARN.
+  A11Y_BEDROCK_MODEL_ID  = ''   // <-- set me
+
+  TEST_ENV               = "${params.ENVIRONMENT}"
+  REGRESSION_TYPE        = "${params.REGRESSION_TYPE}"
+}
+
+// ---------------------------------------------------------------------------
+// Build the triage package once, in the parent. Node 18 on the agent.
+// ---------------------------------------------------------------------------
+stage('Build accessibility triage') {
+  steps {
+    sh '''
+      set -eu
+      cd packages/a11y-triage
+      npm ci --no-audit --no-fund
+      npm run build
+    '''
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Validate the config ONCE, before any node is spun up. The ruleset is identical for
+// every child, so this belongs here rather than being repeated N times in parallel.
+// Fails fast if someone disabled an axe rule without a reason and an approver, or wrote
+// an unapprovable suppression.
+// ---------------------------------------------------------------------------
+stage('Validate accessibility config') {
+  steps {
+    sh '''
+      set -eu
+      node packages/a11y-triage/dist/cli.js validate-ruleset       --repo-root "$WORKSPACE"
+      node packages/a11y-triage/dist/cli.js validate-suppressions  --repo-root "$WORKSPACE"
+    '''
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Prove Bedrock is reachable BEFORE the suite runs, so a permissions problem shows up in
+// thirty seconds rather than after a forty-minute regression.
+// ---------------------------------------------------------------------------
+stage('Bedrock preflight') {
+  steps {
+    sh 'node packages/a11y-triage/dist/cli.js preflight --repo-root "$WORKSPACE"'
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Your existing child-job fan-out. The only addition is passing the parent build number
+// down so children write into this build's folder, and counting the shards so the triage
+// stage can tell you if one went missing.
+// ---------------------------------------------------------------------------
+stage('Run child jobs') {
+  steps {
+    script {
+      def tags = params.REGRESSION_TYPE == 'smoke' ? SMOKE_TAGS : REGRESSION_TAGS
+      env.A11Y_EXPECTED_SHARDS = "${tags.size()}"
+
+      def branches = [:]
+      tags.each { tag ->
+        branches["a11y-${tag}"] = {
+          build job: 'epsi-portal-playwright-child',
+                wait: true,
+                propagate: false,   // one red shard must not lose the others' artifacts
+                parameters: [
+                  string(name: 'PARENT_BUILD_NUMBER', value: env.BUILD_NUMBER),
+                  string(name: 'CUCUMBER_TAG',        value: tag),
+                  string(name: 'TEST_ENV',            value: params.ENVIRONMENT),
+                  string(name: 'REGRESSION_TYPE',     value: params.REGRESSION_TYPE)
+                ]
+        }
+      }
+      parallel branches
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Triage. Separate from the scan stage so it can be re-run against stored artifacts
+// without re-driving a single browser.
+// ---------------------------------------------------------------------------
+stage('Accessibility triage') {
+  steps {
+    sh '''
+      set -eu
+      node packages/a11y-triage/dist/cli.js run \
+        --repo-root "$WORKSPACE" \
+        --out "$A11Y_OUT_DIR" \
+        --cache "$A11Y_CACHE_DIR" \
+        --expected-shards "$A11Y_EXPECTED_SHARDS"
+    '''
+  }
+}
+
+stage('Verify audit chain') {
+  steps {
+    // A broken chain means the log was edited after it was written. That is a finding in
+    // its own right and should never be shrugged off.
+    sh 'node packages/a11y-triage/dist/cli.js verify-audit --repo-root "$WORKSPACE" --out "$A11Y_OUT_DIR"'
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Publish. review.html is self-contained and needs no JavaScript, so the HTML Publisher
+// plugin's CSP restrictions do not break it.
+// ---------------------------------------------------------------------------
+stage('Publish accessibility review') {
+  steps {
+    publishHTML(target: [
+      reportDir            : "${env.A11Y_OUT_DIR}",
+      reportFiles          : 'review.html',
+      reportName           : 'AIDE-508 Accessibility Review',
+      keepAll              : true,
+      alwaysLinkToLastBuild: true,
+      allowMissing         : true
+    ])
+
+    script {
+      def s = readJSON file: "${env.A11Y_OUT_DIR}/triage-summary.json"
+      def open = s.bySeverityOpen.collect { k, v -> "${v} ${k}" }.join(', ') ?: 'none'
+      def cov = s.pageCoverage?.enabled
+        ? "${s.pageCoverage.pagesCovered} page(s) covered, ${s.pageCoverage.repeatVisitsSkipped} repeat visit(s) deduped"
+        : 'page dedupe off'
+      currentBuild.description = (currentBuild.description ?: '') +
+        "\\nA11Y: ${s.uniqueFindings} finding(s), open: ${open}, review queue: ${s.reviewQueueSize}" +
+        "\\nCoverage: ${cov}" +
+        "\\nGate preview: ${s.gatePreview.wouldFail ? 'WOULD FAIL - ' + s.gatePreview.reasons.join('; ') : 'would pass'}"
+
+      // Phase 3 reports and does not block. Phase 5 replaces this with a real gate by
+      // adding --fail-on-gate above and letting a non-zero exit fail the stage.
+      if (s.gatePreview.wouldFail) {
+        echo "Accessibility gate preview would FAIL once Phase 5 lands: ${s.gatePreview.reasons.join('; ')}"
+      }
+      if (s.pageCoverage?.pagesClaimedButNotScanned > 0) {
+        // A page was claimed by a worker that then died, so this build has NO evidence for
+        // it. Surface it rather than letting a clean report imply coverage.
+        unstable "${s.pageCoverage.pagesClaimedButNotScanned} page state(s) have no accessibility evidence in this build; see page-coverage.json"
+      }
+      if (s.suppressions.invalid > 0) {
+        error "${s.suppressions.invalid} suppression(s) in a11y/suppressions.yaml are invalid and had no effect."
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// IAM policy the agent instance profile needs. Scope it to the exact model or inference
+// profile; no static keys anywhere on this path.
+// ---------------------------------------------------------------------------
+/*
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "A11yTriageInvoke",
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:Converse"],
+      "Resource": [
+        "arn:aws:bedrock:us-east-1:<account>:inference-profile/<profile-id>",
+        "arn:aws:bedrock:us-east-1::foundation-model/<model-id>"
+      ]
+    }
+  ]
+}
+*/
