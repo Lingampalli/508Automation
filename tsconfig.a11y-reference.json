@@ -1,9 +1,25 @@
 {
+  "_comment": [
+    "REFERENCE ONLY. You do not need this file if your own tsconfig already works - check it",
+    "against the notes below.",
+    "",
+    "DOM: the scan layer's evidence capture runs inside the browser, so the DOM lib is",
+    "required. If you have NO 'lib' key, TypeScript uses the target default, which INCLUDES",
+    "lib.dom.d.ts and lib.dom.iterable.d.ts - nothing to add. You only need to list DOM",
+    "explicitly if you also set 'lib' explicitly, because an explicit list replaces the",
+    "default rather than extending it.",
+    "",
+    "MODULE: verified clean under both module/moduleResolution 'commonjs' + 'node' and",
+    "'nodenext' + 'nodenext', as long as the nearest package.json does NOT set",
+    "\"type\": \"module\". With \"type\": \"module\" the sources need .js extensions on every",
+    "relative import, and __dirname is unavailable - ask for the ESM variant instead of",
+    "patching it yourself."
+  ],
   "compilerOptions": {
-    "target": "ES2021",
+    "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "node",
-    "lib": ["ES2021", "DOM", "DOM.Iterable"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "outDir": "dist",
     "rootDir": "src",
     "strict": true,
@@ -12,6 +28,7 @@
     "resolveJsonModule": true,
     "forceConsistentCasingInFileNames": true,
     "sourceMap": true,
+    "declaration": false,
     "types": ["node"]
   },
   "include": ["src/**/*.ts"]

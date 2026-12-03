@@ -197,7 +197,57 @@ Prints config discovery, rule profile, output dir and writability, shard id, pag
 scenario context, and dependency versions. It names each failure and what causes it. Delete
 the call once integration is done.
 
-## Step 3 — tag some scenarios
+## Step 3 — tsconfig
+
+The scan layer's evidence capture runs **inside the browser**, so the `DOM` lib is
+required. What you have to do depends on whether you set `lib` at all:
+
+| Your tsconfig | Action |
+|---|---|
+| **no `lib` key** | **nothing.** TypeScript uses the target default, which already includes `lib.dom.d.ts` and `lib.dom.iterable.d.ts`. |
+| explicit `lib` | add `"DOM"` and `"DOM.Iterable"` — an explicit list *replaces* the default, it does not extend it |
+
+Module settings — verified by compiling the whole scan layer under each:
+
+| `module` / `moduleResolution` | `"type"` in package.json | Result |
+|---|---|---|
+| `commonjs` / `node` | absent | **clean** |
+| `nodenext` / `nodenext` | absent *(= CommonJS output)* | **clean** |
+| `nodenext` / `nodenext` | `"module"` *(= ESM output)* | **60 errors** — see below |
+
+`target: es2022` is fine; nothing in the scan layer needs a newer target, and nothing
+needs an older one.
+
+### If your package.json has `"type": "module"`
+
+Then your package is ESM and the sources need two changes TypeScript will not make for you:
+
+- every relative import needs an explicit `.js` extension (`'./config'` → `'./config.js'`)
+- `__dirname` does not exist in ESM, and `config.ts` uses it to locate the repo root
+
+Ask for the ESM variant rather than patching it by hand — the `__dirname` replacement is
+the part that matters, because the fallback if it is wrong is a silent `cwd` lookup that
+finds the wrong `a11y/config.json`.
+
+Check which you have:
+
+```bash
+node -p "require('./package.json').type || 'commonjs'"
+```
+
+### Stricter flags, if your config has them
+
+| Flag | Result |
+|---|---|
+| `isolatedModules` | clean |
+| `useUnknownInCatchVariables` | clean |
+| `exactOptionalPropertyTypes` | clean |
+| `noUncheckedIndexedAccess` | 22 errors — ask and I will fix them |
+| `verbatimModuleSyntax` | incompatible with a CommonJS package by design: it forbids `import`/`export` syntax in CJS files entirely, so your own framework would not compile either |
+
+---
+
+## Step 4 — tag some scenarios
 
 ```gherkin
 @a11y
@@ -215,7 +265,7 @@ Four usage patterns, all in `src/features/a11y.examples.feature`:
 | `When I capture an accessibility scan of the "<state>" state` | several states in one scenario — modal open/closed, wizard steps |
 | `Then the "<sel>" region passes …` / `… excluding "<sel>"` | scope in or out of a vendor widget |
 
-## Step 4 — environment
+## Step 5 — environment
 
 | Variable | Purpose |
 |---|---|

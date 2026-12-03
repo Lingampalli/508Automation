@@ -359,7 +359,10 @@ export async function captureNodeEvidence(
 
   return {
     depth: partialReason ? 'partial' : 'full',
-    partialReason,
+    // Spread rather than assign undefined, so the shape stays valid under
+    // exactOptionalPropertyTypes: an absent optional field is not the same type as one
+    // explicitly set to undefined.
+    ...(partialReason ? { partialReason } : {}),
     outerHtml: html,
     outerHtmlTruncated: raw.outerHtmlTruncated,
     contentHash: contentHash(html, raw.styles),
