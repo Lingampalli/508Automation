@@ -1,0 +1,329 @@
+#!/usr/bin/env node
+import * as fs from 'fs';
+import * as path from 'path';
+import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
+import { verifyAuditLog } from './auditLog';
+import { resolveOptions, type CliFlags } from './config';
+import { runTriage } from './engine';
+import { runEval, seedGolden } from './eval';
+import { ingestScans } from './ingest';
+import { loadSuppressions } from './suppressions';
+import { log, setQuiet, writeJson } from './util';
+
+/**
+ * a11y-triage CLI.
+ *
+ * Exit codes:
+ *   0  success
+ *   1  a command-level failure (bad config, unreachable Bedrock, invalid suppressions,
+ *      broken audit chain, failed evaluation)
+ *   2  the gate preview would fail AND --fail-on-gate was passed
+ *
+ * `run` exits 0 on findings by default. The build gate belongs to Phase 5; until then this
+ * stage reports and never blocks, which is what lets the programme go live without
+ * breaking every team's pipeline on day one.
+ */
+
+const USAGE = `
+a11y-triage <command> [options]
+
+Commands
+  run                   Triage all scans in --scans, apply suppressions, write the pack outputs
+  preflight             Prove Bedrock reachability, auth and model access before a real run
+  validate-scans        Schema-validate scan artifacts and report what would be rejected
+  validate-ruleset      Enforce the "no rule disabled without reason + approver" contract
+  validate-suppressions Validate a11y/suppressions.yaml against the approval policy
+  verify-audit          Recompute the audit log hash chain
+  review                Re-render review.html from an existing verdicts.json, no model calls
+  eval                  Run the golden-set evaluation harness
+  eval-seed             Extract golden-set stubs from a scan folder for SME labelling
+
+Options
+  --out <dir>           The a11y folder in the parent build directory (or A11Y_OUT_DIR)
+  --scans <dir>         Scan artifacts (default <out>/scans)
+  --repo-root <dir>     Repo root holding a11y/ (default: discovered upward from cwd)
+  --cache <dir>         Verdict cache on EFS (or A11Y_CACHE_DIR)
+  --model <id|arn>      Bedrock model id or inference profile ARN (or A11Y_BEDROCK_MODEL_ID)
+  --region <region>     AWS region (or AWS_REGION)
+  --endpoint <url>      bedrock-runtime VPC endpoint (or A11Y_BEDROCK_ENDPOINT)
+  --concurrency <n>     Parallel model calls (default from a11y/config.json)
+  --expected-shards <n> Warn if fewer child shards reported than this
+  --threshold <0..1>    eval only: false-dismissal hard stop (default 0.01)
+  --limit <n>           eval-seed only: how many stubs to write (default 200)
+  --dry-run             No model calls; every finding becomes NEEDS_HUMAN
+  --fail-on-gate        Exit 2 when the gate preview would fail
+  --quiet
+`;
+
+function parseArgs(argv: string[]): { command: string; flags: CliFlags & Record<string, string | boolean> } {
+  const command = argv[0] ?? '';
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 1; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (!arg.startsWith('--')) continue;
+    const key = arg.slice(2).replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase());
+    const next = argv[i + 1];
+    if (next && !next.startsWith('--')) {
+      flags[key] = next;
+      i += 1;
+    } else {
+      flags[key] = true;
+    }
+  }
+  return { command, flags: flags as CliFlags & Record<string, string | boolean> };
+}
+
+async function cmdPreflight(flags: CliFlags): Promise<number> {
+  const opts = resolveOptions(flags, true);
+  log.step('Bedrock preflight');
+  log.info(`  region:   ${opts.region}`);
+  log.info(`  endpoint: ${opts.endpoint ?? '(default public endpoint)'}`);
+  log.info(`  model:    ${opts.modelId}`);
+  log.info(`  caller:   ${process.env.AWS_ACCESS_KEY_ID ? 'STATIC KEYS PRESENT IN ENV' : 'instance profile / role chain'}`);
+
+  if (process.env.AWS_ACCESS_KEY_ID) {
+    log.warn('AWS_ACCESS_KEY_ID is set in this environment. Phase 5 forbids static keys on this path;');
+    log.warn('confirm this is a developer machine and not a Jenkins agent.');
+  }
+
+  const client = new BedrockRuntimeClient({
+    region: opts.region,
+    ...(opts.endpoint ? { endpoint: opts.endpoint } : {}),
+    maxAttempts: 2,
+  });
+
+  try {
+    const started = Date.now();
+    const res = await client.send(
+      new ConverseCommand({
+        modelId: opts.modelId,
+        messages: [{ role: 'user', content: [{ text: 'Reply with the single word: ready' }] }],
+        inferenceConfig: { maxTokens: 16, temperature: 0 },
+      })
+    );
+    const text = res.output?.message?.content?.find((c) => 'text' in c)?.text ?? '';
+    log.info(`  OK in ${Date.now() - started}ms. Model replied: ${JSON.stringify(text.trim())}`);
+    log.info(`  tokens: in=${res.usage?.inputTokens ?? 0} out=${res.usage?.outputTokens ?? 0}`);
+    return 0;
+  } catch (err) {
+    const name = (err as { name?: string }).name ?? 'Error';
+    log.error(`Preflight failed (${name}): ${(err as Error).message}`);
+    log.error('');
+    log.error('Checklist:');
+    log.error('  1. Is the bedrock-runtime VPC interface endpoint reachable from this subnet?');
+    log.error('  2. Does the agent role allow bedrock:InvokeModel and bedrock:Converse on this model ARN?');
+    log.error('  3. Is model access enabled for this model in this region?');
+    log.error('  4. If --model is an inference profile ARN, does its region match --region?');
+    return 1;
+  }
+}
+
+async function cmdRun(flags: CliFlags & Record<string, string | boolean>): Promise<number> {
+  const opts = resolveOptions(flags, !flags.dryRun);
+  fs.mkdirSync(opts.outDir, { recursive: true });
+
+  const result = await runTriage(opts);
+  const s = result.summary;
+
+  log.step('Summary');
+  log.info(`  scans ingested:    ${s.scansIngested}${s.scansRejected.length ? ` (${s.scansRejected.length} rejected)` : ''}`);
+  log.info(`  unique findings:   ${s.uniqueFindings} across ${s.totalOccurrences} occurrence(s)`);
+  log.info(`  verdicts:          ${Object.entries(s.byVerdict).map(([k, v]) => `${k}=${v}`).join(' ') || 'none'}`);
+  log.info(`  open by severity:  ${Object.entries(s.bySeverityOpen).map(([k, v]) => `${k}=${v}`).join(' ') || 'none'}`);
+  log.info(`  review queue:      ${s.reviewQueueSize}`);
+  log.info(`  suppressions:      ${s.suppressions.active} active, ${s.suppressions.expired} expired, ${s.suppressions.invalid} invalid`);
+  log.info(`  cache:             ${s.cache.hits} hit / ${s.cache.misses} miss`);
+  log.info(`  gate preview:      ${s.gatePreview.wouldFail ? `WOULD FAIL - ${s.gatePreview.reasons.join('; ')}` : 'would pass'}`);
+  log.info('');
+  log.info(`  review page:  ${result.outputs.review}`);
+  log.info(`  verdicts:     ${result.outputs.verdicts}`);
+  log.info(`  summary:      ${result.outputs.summary}`);
+  log.info(`  audit log:    ${result.outputs.audit}`);
+
+  if (s.suppressions.invalid > 0) {
+    log.error('');
+    log.error(`${s.suppressions.invalid} suppression(s) were rejected and had NO effect. Fix a11y/suppressions.yaml.`);
+    return 1;
+  }
+
+  if (flags.failOnGate && s.gatePreview.wouldFail) return 2;
+  return 0;
+}
+
+function cmdValidateScans(flags: CliFlags): number {
+  const opts = resolveOptions(flags, false);
+  const ingest = ingestScans(opts.scansDir);
+  log.info(`${ingest.scans.length} valid, ${ingest.rejected.length} rejected in ${opts.scansDir}`);
+  for (const r of ingest.rejected) log.error(`  ${r.file}: ${r.reason}`);
+  for (const ns of ingest.notScannable) log.warn(`  not scannable in ${ns.scanId}: ${ns.kind} - ${ns.reason}`);
+  return ingest.rejected.length ? 1 : 0;
+}
+
+function cmdValidateRuleset(flags: CliFlags): number {
+  const opts = resolveOptions(flags, false);
+  const problems: string[] = [];
+  for (const d of opts.ruleset.disabledRules ?? []) {
+    if (!d.rule) problems.push('a disabledRules entry has no rule id');
+    if (!d.reason || d.reason.trim().length < 10) problems.push(`${d.rule}: reason must be at least 10 characters`);
+    if (!d.approvedBy) problems.push(`${d.rule}: approvedBy is required`);
+  }
+  if (!opts.ruleset.tags?.length) problems.push('tags must be a non-empty array');
+
+  if (problems.length) {
+    for (const p of problems) log.error(`  ${p}`);
+    return 1;
+  }
+  log.info(
+    `ruleset ${opts.ruleset.profileVersion} OK: ${opts.ruleset.tags.join(', ')}; ` +
+      `${(opts.ruleset.disabledRules ?? []).length} rule(s) disabled with justification`
+  );
+  return 0;
+}
+
+function cmdValidateSuppressions(flags: CliFlags): number {
+  const opts = resolveOptions(flags, false);
+  const sup = loadSuppressions(opts.repoRoot, opts.approvers, opts.config.governance);
+  if (!sup.exists) {
+    log.info(`No suppressions file at ${sup.file}; nothing to validate.`);
+    return 0;
+  }
+  log.info(`${sup.active.length} active, ${sup.expired.length} expired, ${sup.invalid.length} invalid`);
+  for (const e of sup.expired) {
+    log.warn(`  EXPIRED ${e.fingerprint} (${e.rule}) lapsed ${e.expiresOn}; the finding is open again`);
+  }
+  for (const bad of sup.invalid) {
+    const fp = (bad.record as { fingerprint?: string } | null)?.fingerprint ?? '(no fingerprint)';
+    log.error(`  INVALID ${fp}`);
+    for (const p of bad.problems) log.error(`    - ${p}`);
+  }
+  return sup.invalid.length ? 1 : 0;
+}
+
+function cmdVerifyAudit(flags: CliFlags): number {
+  const opts = resolveOptions(flags, false);
+  const file = path.join(opts.outDir, 'audit-log.jsonl');
+  if (!fs.existsSync(file)) {
+    log.error(`No audit log at ${file}`);
+    return 1;
+  }
+  const res = verifyAuditLog(file);
+  if (res.ok) {
+    log.info(`Audit chain verified: ${res.records} record(s), no breaks.`);
+    return 0;
+  }
+  log.error(`Audit chain FAILED verification across ${res.records} record(s):`);
+  for (const p of res.problems) log.error(`  seq ${p.seq}: ${p.problem}`);
+  return 1;
+}
+
+function cmdReview(flags: CliFlags): number {
+  const opts = resolveOptions(flags, false);
+  const summaryFile = path.join(opts.outDir, 'triage-summary.json');
+  const queueFile = path.join(opts.outDir, 'review-queue.json');
+  if (!fs.existsSync(summaryFile) || !fs.existsSync(queueFile)) {
+    log.error(`Need both ${summaryFile} and ${queueFile}. Run "a11y-triage run" first.`);
+    return 1;
+  }
+  // Lazy import to keep the render path free of engine dependencies.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+  const { renderReviewPage } = require('./reviewPage');
+  const summary = JSON.parse(fs.readFileSync(summaryFile, 'utf8'));
+  const queue = JSON.parse(fs.readFileSync(queueFile, 'utf8'));
+  const out = path.join(opts.outDir, 'review.html');
+  fs.writeFileSync(out, renderReviewPage(summary, queue.items ?? []), 'utf8');
+  log.info(`Re-rendered ${out}`);
+  return 0;
+}
+
+async function cmdEval(flags: CliFlags & Record<string, string | boolean>): Promise<number> {
+  const opts = resolveOptions(flags, !flags.dryRun);
+  const threshold = flags.threshold ? parseFloat(String(flags.threshold)) : 0.01;
+  const report = await runEval(opts, threshold);
+
+  const out = path.join(opts.outDir, 'eval-report.json');
+  writeJson(out, report);
+
+  log.step(`Golden-set evaluation (${report.entries} labelled entries)`);
+  log.info(`  prompt ${report.promptVersion} (${report.promptHash})  model ${report.modelId}`);
+  log.info(`  expected: ${report.counts.expectedConfirmed} confirmed, ${report.counts.expectedFalsePositive} false positive`);
+  log.info(`  model:    ${report.counts.gotConfirmed} confirmed, ${report.counts.gotFalsePositive} false positive, ${report.counts.gotNeedsHuman} needs-human`);
+  log.info(`  FALSE-DISMISSAL RATE: ${(report.falseDismissalRate * 100).toFixed(2)}% (hard stop ${(threshold * 100).toFixed(2)}%)`);
+  log.info(`  dismissal precision:  ${(report.dismissalPrecision * 100).toFixed(1)}%`);
+  log.info(`  dismissal recall:     ${(report.dismissalRecall * 100).toFixed(1)}%`);
+  log.info(`  escalation rate:      ${(report.escalationRate * 100).toFixed(1)}%`);
+  log.info(`  report: ${out}`);
+
+  if (report.falseDismissals.length) {
+    log.error('');
+    log.error('False dismissals - the model called these real findings false positives:');
+    for (const fd of report.falseDismissals) {
+      log.error(`  ${fd.id} (${fd.rule}) at confidence ${fd.confidence.toFixed(2)}`);
+    }
+  }
+  for (const r of report.reasons) log.error(`  ${r}`);
+
+  return report.verdict === 'PASS' ? 0 : 1;
+}
+
+function cmdEvalSeed(flags: CliFlags & Record<string, string | boolean>): number {
+  const opts = resolveOptions(flags, false);
+  const limit = flags.limit ? parseInt(String(flags.limit), 10) : 200;
+  const res = seedGolden(opts, limit);
+  log.info(`Wrote ${res.written} golden-set stub(s) to ${res.dir}`);
+  log.info('Each starts as expected: "TODO" and is ignored by the harness until an SME labels it.');
+  return 0;
+}
+
+async function main(): Promise<void> {
+  const { command, flags } = parseArgs(process.argv.slice(2));
+  if (flags.quiet) setQuiet(true);
+
+  if (!command || command === 'help' || flags.help) {
+    process.stdout.write(`${USAGE}\n`);
+    process.exit(command ? 0 : 1);
+  }
+
+  let code = 0;
+  try {
+    switch (command) {
+      case 'run':
+        code = await cmdRun(flags);
+        break;
+      case 'preflight':
+        code = await cmdPreflight(flags);
+        break;
+      case 'validate-scans':
+        code = cmdValidateScans(flags);
+        break;
+      case 'validate-ruleset':
+        code = cmdValidateRuleset(flags);
+        break;
+      case 'validate-suppressions':
+        code = cmdValidateSuppressions(flags);
+        break;
+      case 'verify-audit':
+        code = cmdVerifyAudit(flags);
+        break;
+      case 'review':
+        code = cmdReview(flags);
+        break;
+      case 'eval':
+        code = await cmdEval(flags);
+        break;
+      case 'eval-seed':
+        code = cmdEvalSeed(flags);
+        break;
+      default:
+        log.error(`Unknown command "${command}"`);
+        process.stdout.write(`${USAGE}\n`);
+        code = 1;
+    }
+  } catch (err) {
+    log.error((err as Error).message);
+    if (process.env.A11Y_DEBUG) log.error((err as Error).stack ?? '');
+    code = 1;
+  }
+  process.exit(code);
+}
+
+void main();

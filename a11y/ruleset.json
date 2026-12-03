@@ -1,0 +1,29 @@
+{
+  "profileVersion": "1.0.0",
+  "standard": "Section 508 / WCAG 2.1 AA",
+  "tags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa",
+    "section508"
+  ],
+  "disabledRules": [],
+  "_disabledRulesContract": "Every entry MUST be an object: { \"rule\": \"<axe-rule-id>\", \"reason\": \"<why>\", \"approvedBy\": \"<email>\", \"approvedOn\": \"YYYY-MM-DD\" }. npm run a11y:validate-ruleset fails the build if reason or approvedBy is missing.",
+  "visualRules": [
+    "color-contrast",
+    "color-contrast-enhanced",
+    "target-size",
+    "link-in-text-block",
+    "scrollable-region-focusable",
+    "focus-order-semantics"
+  ],
+  "styleProbes": {
+    "color-contrast": ["color", "background-color", "background-image", "font-size", "font-weight", "opacity", "text-shadow"],
+    "color-contrast-enhanced": ["color", "background-color", "background-image", "font-size", "font-weight", "opacity"],
+    "target-size": ["width", "height", "padding", "margin", "display", "box-sizing"],
+    "link-in-text-block": ["color", "text-decoration-line", "background-color", "font-weight"],
+    "scrollable-region-focusable": ["overflow", "overflow-x", "overflow-y", "height", "max-height"],
+    "_default": ["display", "visibility", "position", "opacity"]
+  }
+}

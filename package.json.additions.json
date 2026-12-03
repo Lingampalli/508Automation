@@ -1,0 +1,33 @@
+{
+  "_comment": [
+    "Merge these into your existing root package.json. There is no second package: the",
+    "triage CLI compiles into the same dist/ as the rest of your framework, from the same",
+    "tsconfig, with one npm install.",
+    "",
+    "The three runtime dependencies are what the triage CLI needs at run time in the PARENT",
+    "job. They add about 17MB to node_modules (the AWS SDK and its smithy packages) and no",
+    "measurable install time. The child nodes install them too and never use them; that is",
+    "the price of a single package, and it is small."
+  ],
+  "scripts": {
+    "a11y:preflight": "node dist/a11y-triage/cli.js preflight",
+    "a11y:triage": "node dist/a11y-triage/cli.js run",
+    "a11y:triage:dry": "node dist/a11y-triage/cli.js run --dry-run",
+    "a11y:validate-ruleset": "node dist/a11y-triage/cli.js validate-ruleset",
+    "a11y:validate-suppressions": "node dist/a11y-triage/cli.js validate-suppressions",
+    "a11y:validate-scans": "node dist/a11y-triage/cli.js validate-scans",
+    "a11y:verify-audit": "node dist/a11y-triage/cli.js verify-audit",
+    "a11y:review": "node dist/a11y-triage/cli.js review",
+    "a11y:eval": "node dist/a11y-triage/cli.js eval",
+    "a11y:eval-seed": "node dist/a11y-triage/cli.js eval-seed"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.637.0",
+    "yaml": "^2.5.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.0",
+    "axe-core": "^4.10.0"
+  }
+}

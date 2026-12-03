@@ -1,0 +1,41 @@
+# dependencies
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# compiled output - the parent Jenkins job builds packages/a11y-triage, and your own
+# framework build produces dist/ from src/
+dist/
+build/
+*.tsbuildinfo
+
+# accessibility run output. Scan artifacts, screenshots, the coverage ledger, model
+# transcripts and the audit log all belong in the Jenkins build folder on EFS, never in
+# git. A11Y_OUT_DIR points there in CI; this catches the local default.
+artifacts/
+a11y-results/
+cucumber-report.json
+cucumber-html-reports/
+
+# the verdict cache lives on EFS outside any build folder
+.a11y-cache/
+
+# test scratch
+test/scan-build/
+/tmp/
+
+# editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# never commit credentials. The Bedrock path uses the EC2 instance profile; there should
+# be no AWS keys anywhere in this repo.
+.env
+.env.*
+*.pem
+.aws/
+credentials

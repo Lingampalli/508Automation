@@ -1,0 +1,33 @@
+# AIDE-508 suppression registry
+#
+# A suppression removes a finding from the OPEN count at REPORT TIME ONLY. Raw scan
+# artifacts always retain the original finding, so an auditor can always see what was
+# suppressed, by whom, and why.
+#
+# Rules enforced by `a11y-triage validate-suppressions` (and by CI):
+#   - fingerprint, rule, justification, approvedBy, approvedOn, expiresOn are required
+#   - every approvedBy id must exist in a11y/approvers.json
+#   - critical/serious require one 'sme' AND one 'program' approver
+#   - moderate/minor require one 'sme' approver
+#   - expiresOn must be <= approvedOn + 180 days
+#   - an expired suppression is ignored, and the finding reappears as OPEN
+#
+# Copy the block printed on the review page, fill in the approvers, open a pull request.
+
+version: 1
+suppressions: []
+# - fingerprint: 0000000000000000
+#   rule: color-contrast
+#   scope:
+#     page: any          # or a specific pageKey
+#     viewport: any
+#     theme: any
+#   severityAtApproval: moderate
+#   verdictAtApproval: FALSE_POSITIVE
+#   justification: >-
+#     Replace with the reason this is not a conformance failure, in enough detail that
+#     someone who has never seen the page can evaluate the claim.
+#   approvedBy:
+#     - REPLACE.sme@agency.gov
+#   approvedOn: 2026-12-01
+#   expiresOn: 2027-05-30

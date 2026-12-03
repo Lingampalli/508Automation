@@ -1,0 +1,23 @@
+{
+  "_comment": [
+    "This is the tsconfig for THIS repository standing alone, so it can build and test",
+    "itself. If you are dropping these files into an existing framework you already have a",
+    "tsconfig - do not copy this one. See tsconfig.a11y-reference.json for the only two",
+    "things your own config has to satisfy."
+  ],
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "outDir": "dist",
+    "rootDir": "src",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "forceConsistentCasingInFileNames": true,
+    "sourceMap": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts"]
+}

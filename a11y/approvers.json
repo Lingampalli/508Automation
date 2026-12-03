@@ -1,0 +1,15 @@
+{
+  "_comment": "Identities allowed to approve a dismissal, and the role each holds. Phase 3 policy: critical and serious dismissals need one 'sme' AND one 'program' approver; moderate and minor need one 'sme'. Edit via pull request only.",
+  "approvers": [
+    {
+      "id": "REPLACE.sme@agency.gov",
+      "name": "REPLACE - Accessibility SME",
+      "roles": ["sme"]
+    },
+    {
+      "id": "REPLACE.program@agency.gov",
+      "name": "REPLACE - 508 Program Approver",
+      "roles": ["program"]
+    }
+  ]
+}
