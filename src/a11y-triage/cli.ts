@@ -6,6 +6,7 @@ import { verifyAuditLog } from './auditLog';
 import { resolveOptions, type CliFlags } from './config';
 import { runTriage } from './engine';
 import { runEval, seedGolden } from './eval';
+import { ingestAxeDirectory } from './fromAxe';
 import { ingestScans } from './ingest';
 import { loadSuppressions } from './suppressions';
 import { log, setQuiet, writeJson } from './util';
@@ -29,6 +30,8 @@ a11y-triage <command> [options]
 
 Commands
   run                   Triage all scans in --scans, apply suppressions, write the pack outputs
+  ingest-axe            Convert raw axe-core JSON into scan.v1 artifacts (use this when you
+                        already have your own axe integration and want only the triage half)
   preflight             Prove Bedrock reachability, auth and model access before a real run
   validate-scans        Schema-validate scan artifacts and report what would be rejected
   validate-ruleset      Enforce the "no rule disabled without reason + approver" contract
@@ -41,6 +44,8 @@ Commands
 Options
   --out <dir>           The a11y folder in the parent build directory (or A11Y_OUT_DIR)
   --scans <dir>         Scan artifacts (default <out>/scans)
+  --axe <path>          ingest-axe only: a raw axe JSON file, or a directory of them
+  --shard <id>          ingest-axe only: shard id stamped into adapted artifacts
   --repo-root <dir>     Repo root holding a11y/ (default: discovered upward from cwd)
   --cache <dir>         Verdict cache on EFS (or A11Y_CACHE_DIR)
   --model <id|arn>      Bedrock model id or inference profile ARN (or A11Y_BEDROCK_MODEL_ID)
@@ -73,18 +78,152 @@ function parseArgs(argv: string[]): { command: string; flags: CliFlags & Record<
   return { command, flags: flags as CliFlags & Record<string, string | boolean> };
 }
 
+/**
+ * Reports whether the host the SDK will dial resolves inside the VPC.
+ *
+ * The usual confusion with a bedrock-runtime interface endpoint is that when "Private DNS
+ * names enabled" is on - the console default - the public hostname resolves to the
+ * endpoint's private addresses, so nothing needs configuring and setting an explicit
+ * endpoint is a no-op. When it is off, the public hostname resolves publicly and the
+ * endpoint-specific vpce DNS name must be set. A resolver lookup distinguishes the two in
+ * one line, from the machine that actually matters.
+ */
+async function reportDnsPosture(endpoint: string | null, region: string): Promise<void> {
+  const host = endpoint
+    ? (() => {
+        try {
+          return new URL(endpoint).hostname;
+        } catch {
+          return endpoint;
+        }
+      })()
+    : `bedrock-runtime.${region}.amazonaws.com`;
+
+  // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+  const dns = require('dns') as typeof import('dns');
+  let addresses: string[];
+  try {
+    addresses = await new Promise<string[]>((resolve, reject) => {
+      dns.resolve4(host, (err, addrs) => (err ? reject(err) : resolve(addrs)));
+    });
+  } catch (err) {
+    log.info(`  dns:      ${host} -> NOT RESOLVABLE (${(err as NodeJS.ErrnoException).code ?? 'error'})`);
+    log.warn('This host does not resolve from here. If you expect a VPC interface endpoint, check that it');
+    log.warn('exists in this VPC and that the subnet uses the VPC resolver.');
+    return;
+  }
+
+  const isPrivate = (ip: string): boolean =>
+    /^10\./.test(ip) ||
+    /^192\.168\./.test(ip) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip);
+
+  const priv = addresses.filter(isPrivate);
+  log.info(`  dns:      ${host} -> ${addresses.slice(0, 3).join(', ')}${addresses.length > 3 ? ' …' : ''}`);
+
+  if (priv.length === addresses.length) {
+    log.info(`  routing:  private addresses only - traffic stays inside the VPC${endpoint ? '' : ' via private DNS on your interface endpoint'}`);
+  } else if (priv.length > 0) {
+    log.warn(`routing: mixed private and public addresses for ${host}; verify which the agents actually use`);
+  } else {
+    log.info('  routing:  PUBLIC addresses - this call will egress to the internet');
+    if (!endpoint) {
+      log.warn('No VPC interface endpoint is in play. That is fine if your agents have NAT egress. If they');
+      log.warn('do not, this will fail as a connection timeout: create a com.amazonaws.' + region + '.bedrock-runtime');
+      log.warn('interface endpoint, or set A11Y_BEDROCK_ENDPOINT to its vpce DNS name.');
+    }
+  }
+}
+
+/**
+ * Probes the two model capabilities this pipeline actually depends on.
+ *
+ * Models differ here and the docs do not always say. Finding out in preflight costs two
+ * tiny calls; finding out mid-run costs a whole regression's worth of degraded verdicts.
+ */
+async function probeCapabilities(client: BedrockRuntimeClient, modelId: string): Promise<void> {
+  log.step('Capability probe');
+
+  const toolSpec = {
+    name: 'probe',
+    description: 'Probe tool.',
+    inputSchema: { json: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] } as unknown as never },
+  };
+
+  // 1. Forced toolChoice - how structured output is guaranteed.
+  let forcedOk = false;
+  try {
+    const res = await client.send(
+      new ConverseCommand({
+        modelId,
+        messages: [{ role: 'user', content: [{ text: 'Call the probe tool with ok=true.' }] }],
+        inferenceConfig: { maxTokens: 64, temperature: 0 },
+        toolConfig: { tools: [{ toolSpec }], toolChoice: { tool: { name: 'probe' } } },
+      })
+    );
+    forcedOk = Boolean(res.output?.message?.content?.some((c) => 'toolUse' in c && c.toolUse));
+    log.info(`  forced toolChoice:  ${forcedOk ? 'supported' : 'accepted but no tool call came back'}`);
+  } catch (err) {
+    log.info(`  forced toolChoice:  REJECTED (${(err as { name?: string }).name ?? 'error'})`);
+    log.warn('Set triage.supportsForcedToolChoice=false in a11y/config.json. The transport will relax to');
+    log.warn('toolChoice:{any:{}} on its own, but declaring it saves a wasted round trip per finding.');
+  }
+
+  // 2. Image input - needed to judge contrast and target-size by appearance.
+  // Smallest valid 1x1 PNG.
+  const onePx = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  try {
+    await client.send(
+      new ConverseCommand({
+        modelId,
+        messages: [
+          { role: 'user', content: [{ text: 'Reply with: ok' }, { image: { format: 'png', source: { bytes: new Uint8Array(onePx) } } }] },
+        ],
+        inferenceConfig: { maxTokens: 16, temperature: 0 },
+      })
+    );
+    log.info('  image input:        supported');
+  } catch (err) {
+    const name = (err as { name?: string }).name ?? 'error';
+    log.info(`  image input:        REJECTED (${name}) - this is a TEXT-ONLY model`);
+    log.warn('Set triage.supportsImages=false in a11y/config.json. Visual rules (colour-contrast,');
+    log.warn('target-size) will then be escalated rather than judged by appearance, which is correct:');
+    log.warn('the rubric forbids dismissing a visual finding the model could not see.');
+  }
+}
+
 async function cmdPreflight(flags: CliFlags): Promise<number> {
   const opts = resolveOptions(flags, true);
   log.step('Bedrock preflight');
   log.info(`  region:   ${opts.region}`);
-  log.info(`  endpoint: ${opts.endpoint ?? '(default public endpoint)'}`);
+  log.info(`  endpoint: ${opts.endpoint ?? '(SDK default: bedrock-runtime.' + opts.region + '.amazonaws.com)'}`);
   log.info(`  model:    ${opts.modelId}`);
+  log.info(
+    `  guardrail: ${
+      opts.guardrail
+        ? `${opts.guardrail.id} v${opts.guardrail.version}`
+        : 'disabled (triage.guardrail.enabled is false - no guardrail id or version is needed)'
+    }`
+  );
+  log.info(
+    `  model caps: forcedToolChoice=${opts.config.triage.supportsForcedToolChoice !== false} ` +
+      `images=${opts.config.triage.supportsImages !== false}`
+  );
   log.info(`  caller:   ${process.env.AWS_ACCESS_KEY_ID ? 'STATIC KEYS PRESENT IN ENV' : 'instance profile / role chain'}`);
 
   if (process.env.AWS_ACCESS_KEY_ID) {
     log.warn('AWS_ACCESS_KEY_ID is set in this environment. Phase 5 forbids static keys on this path;');
     log.warn('confirm this is a developer machine and not a Jenkins agent.');
   }
+
+  // Resolve the host the SDK will actually dial and say whether it lands inside the VPC.
+  // This answers the question people otherwise go hunting through the console for: is my
+  // interface endpoint being used, or am I about to egress to the internet?
+  await reportDnsPosture(opts.endpoint, opts.region);
 
   const client = new BedrockRuntimeClient({
     region: opts.region,
@@ -104,6 +243,8 @@ async function cmdPreflight(flags: CliFlags): Promise<number> {
     const text = res.output?.message?.content?.find((c) => 'text' in c)?.text ?? '';
     log.info(`  OK in ${Date.now() - started}ms. Model replied: ${JSON.stringify(text.trim())}`);
     log.info(`  tokens: in=${res.usage?.inputTokens ?? 0} out=${res.usage?.outputTokens ?? 0}`);
+
+    await probeCapabilities(client, opts.modelId);
     return 0;
   } catch (err) {
     const name = (err as { name?: string }).name ?? 'Error';
@@ -150,8 +291,66 @@ async function cmdRun(flags: CliFlags & Record<string, string | boolean>): Promi
   return 0;
 }
 
-function cmdValidateScans(flags: CliFlags): number {
+/**
+ * ingest-axe: the entry point for a team that already has its own axe-core integration.
+ *
+ * No scan layer, no hooks, no pageRef wiring. Point this at whatever axe JSON your suite
+ * already writes and it produces the scan.v1 artifacts the triage stage consumes.
+ */
+function cmdIngestAxe(flags: CliFlags & Record<string, string | boolean>): number {
   const opts = resolveOptions(flags, false);
+  const input = typeof flags.axe === 'string' ? flags.axe : '';
+  if (!input) {
+    log.error('ingest-axe needs --axe <file-or-directory> pointing at your raw axe JSON.');
+    return 1;
+  }
+
+  const summary = ingestAxeDirectory(input, {
+    outDir: opts.outDir,
+    repoRoot: opts.repoRoot,
+    buildNumber: process.env.A11Y_BUILD_NUMBER ?? process.env.BUILD_NUMBER ?? 'local',
+    gitSha: process.env.GIT_COMMIT ?? 'unknown',
+    gitBranch: process.env.GIT_BRANCH ?? process.env.BRANCH_NAME ?? 'unknown',
+    environment: process.env.TEST_ENV ?? process.env.ENVIRONMENT ?? 'unknown',
+    regressionType: process.env.REGRESSION_TYPE ?? 'unknown',
+    jobName: process.env.JOB_NAME ?? 'local',
+    defaultShardId: typeof flags.shard === 'string' ? flags.shard : process.env.A11Y_SHARD_ID ?? 'adapted',
+    maxHtmlBytes: 4096,
+  });
+
+  log.step('Adapted raw axe output to scan.v1');
+  log.info(`  files read:        ${summary.filesRead}`);
+  log.info(`  artifacts written: ${summary.artifactsWritten.length} -> ${path.join(opts.outDir, 'scans')}`);
+  log.info(`  violation nodes:   ${summary.totalNodes}`);
+  log.info(
+    `  stable anchors:    ${summary.anchoredNodes} of ${summary.totalNodes} ` +
+      `(${summary.totalNodes ? Math.round((summary.anchoredNodes / summary.totalNodes) * 100) : 0}%)`
+  );
+
+  for (const s of summary.filesSkipped) log.warn(`  skipped ${s.file}: ${s.reason}`);
+
+  if (!summary.redactionConfigured) {
+    log.warn('  redaction was DISABLED for this ingest - a11y/pii-fields.json was not found');
+  }
+  if (summary.unanchoredNodes > 0) {
+    log.info('');
+    log.info(
+      `  ${summary.unanchoredNodes} node(s) had no stable anchor, so their identity falls back to the`
+    );
+    log.info('  raw CSS selector and will change if the DOM shifts around them. Adding data-testid to');
+    log.info('  those components, or capturing evidence from the live page, fixes it permanently.');
+  }
+  if (!summary.artifactsWritten.length) {
+    log.error('Nothing was adapted. Check --axe points at axe JSON containing a "violations" array.');
+    return 1;
+  }
+
+  log.info('');
+  log.info(`  next: node dist/a11y-triage/cli.js run --out ${opts.outDir}`);
+  return 0;
+}
+
+function cmdValidateScans(flags: CliFlags): number {  const opts = resolveOptions(flags, false);
   const ingest = ingestScans(opts.scansDir);
   log.info(`${ingest.scans.length} valid, ${ingest.rejected.length} rejected in ${opts.scansDir}`);
   for (const r of ingest.rejected) log.error(`  ${r.file}: ${r.reason}`);
@@ -291,6 +490,9 @@ async function main(): Promise<void> {
         break;
       case 'preflight':
         code = await cmdPreflight(flags);
+        break;
+      case 'ingest-axe':
+        code = cmdIngestAxe(flags);
         break;
       case 'validate-scans':
         code = cmdValidateScans(flags);

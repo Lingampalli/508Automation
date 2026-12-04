@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "clean": "rm -rf dist",
-    "test": "node test/make-fixtures.js /tmp/aide508-test/build/a11y && node test/engine.test.js /tmp/aide508-test",
+    "test": "node test/make-fixtures.js /tmp/aide508-test/build/a11y && node test/engine.test.js /tmp/aide508-test && node test/capability.test.js",
     "a11y:preflight": "node dist/a11y-triage/cli.js preflight",
     "a11y:triage": "node dist/a11y-triage/cli.js run",
     "a11y:triage:dry": "node dist/a11y-triage/cli.js run --dry-run",
@@ -21,7 +21,8 @@
     "a11y:review": "node dist/a11y-triage/cli.js review",
     "a11y:eval": "node dist/a11y-triage/cli.js eval",
     "a11y:eval-seed": "node dist/a11y-triage/cli.js eval-seed",
-    "test:browser": "npx playwright install chromium && node test/scanlayer.test.js /tmp/aide508-test && node test/coverage.test.js /tmp/aide508-test"
+    "test:browser": "npx playwright install chromium && node test/scanlayer.test.js /tmp/aide508-test && node test/coverage.test.js /tmp/aide508-test && node test/adapter.test.js /tmp/aide508-test",
+    "a11y:ingest-axe": "node dist/a11y-triage/cli.js ingest-axe"
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.637.0",

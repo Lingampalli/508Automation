@@ -44,6 +44,19 @@ export interface TransportOptions {
   inference: { temperature: number; topP: number; maxTokens: number };
   retry: { maxAttempts: number; baseDelayMs: number; maxDelayMs: number };
   schemaRepairAttempts: number;
+  /**
+   * Set false for a model that rejects a forced toolChoice. The transport detects this at
+   * runtime and downgrades once, but declaring it avoids a wasted round trip per finding.
+   */
+  supportsForcedToolChoice?: boolean;
+  /** Set false for a text-only model, e.g. amazon.ergo-1.0. */
+  supportsImages?: boolean;
+}
+
+/** What the transport had to give up to get an answer, for the provenance record. */
+export interface Downgrades {
+  toolChoiceRelaxed: boolean;
+  imageDropped: boolean;
 }
 
 export interface TransportResult {
@@ -55,6 +68,7 @@ export interface TransportResult {
   /** The exact request we sent, post-redaction, for the provenance transcript. */
   request: unknown;
   rawResponse: unknown;
+  downgrades?: Downgrades;
 }
 
 export class SchemaRepairFailure extends Error {
@@ -79,7 +93,7 @@ export class BedrockTransport implements Transport {
     });
   }
 
-  private buildInput(messages: Message[], systemPrompt: string): ConverseCommandInput {
+  private buildInput(messages: Message[], systemPrompt: string, forceTool: boolean): ConverseCommandInput {
     return {
       modelId: this.opts.modelId,
       system: [{ text: systemPrompt }],
@@ -99,7 +113,11 @@ export class BedrockTransport implements Transport {
             },
           },
         ],
-        toolChoice: { tool: { name: TOOL_NAME } },
+        // Forcing the specific tool is the strongest guarantee of structured output. Not
+        // every Bedrock model accepts it, so the caller can relax it to 'any' - which still
+        // requires A tool call, just not a named one - and we only have the single tool
+        // anyway, so the practical difference is nil.
+        toolChoice: forceTool ? { tool: { name: TOOL_NAME } } : { any: {} },
       },
       ...(this.opts.guardrail
         ? {
@@ -112,27 +130,76 @@ export class BedrockTransport implements Transport {
     };
   }
 
-  async invoke(systemPrompt: string, userText: string, image: Buffer | null): Promise<TransportResult> {
-    const content: ContentBlock[] = [{ text: userText }];
-    if (image && image.byteLength <= MAX_IMAGE_BYTES) {
-      content.push({ image: { format: 'png', source: { bytes: new Uint8Array(image) } } });
-    }
+  /** Recognises the two capability rejections worth adapting to rather than failing on. */
+  private classifyValidation(message: string): 'tool-choice' | 'image' | 'other' {
+    const m = message.toLowerCase();
+    if (m.includes('toolchoice') || m.includes('tool_choice') || m.includes('tool choice')) return 'tool-choice';
+    if (m.includes('image') || m.includes('modality') || m.includes('vision') || m.includes('multimodal')) return 'image';
+    return 'other';
+  }
 
-    const messages: Message[] = [{ role: 'user', content }];
+  async invoke(systemPrompt: string, userText: string, image: Buffer | null): Promise<TransportResult> {
+    // Capability state for this call. A model that rejects a forced toolChoice, or that is
+    // text-only, is adapted to once rather than failing the whole run - and the downgrade
+    // is recorded, because a verdict reached without the screenshot is weaker evidence and
+    // the report should say so.
+    let forceTool = this.opts.supportsForcedToolChoice !== false;
+    let useImage = this.opts.supportsImages !== false && image !== null && image.byteLength <= MAX_IMAGE_BYTES;
+    const downgrades: Downgrades = { toolChoiceRelaxed: false, imageDropped: false };
+
+    const buildMessages = (): Message[] => {
+      const content: ContentBlock[] = [{ text: userText }];
+      if (useImage && image) content.push({ image: { format: 'png', source: { bytes: new Uint8Array(image) } } });
+      return [{ role: 'user', content }];
+    };
+
     const started = Date.now();
     let attempts = 0;
     let inputTokens = 0;
     let outputTokens = 0;
     let lastIssues: string[] = [];
     let lastRaw: unknown = null;
+    let messages = buildMessages();
 
     for (let repair = 0; repair <= this.opts.schemaRepairAttempts; repair += 1) {
-      const input = this.buildInput(messages, systemPrompt);
-      const response = await this.sendWithRetry(input, (n) => {
-        attempts = n;
-      });
-      lastRaw = response;
+      const input = this.buildInput(messages, systemPrompt, forceTool);
 
+      let response: ConverseCommandOutput;
+      try {
+        response = await this.sendWithRetry(input, (n) => {
+          attempts = n;
+        });
+      } catch (err) {
+        // Adapt to a capability rejection exactly once per kind, then carry on.
+        if (err instanceof FatalBedrockError) {
+          const kind = this.classifyValidation(err.message);
+          if (kind === 'tool-choice' && forceTool) {
+            forceTool = false;
+            downgrades.toolChoiceRelaxed = true;
+            log.warn(
+              `${this.opts.modelId} rejected a forced toolChoice; relaxing to toolChoice:any and retrying. ` +
+                'Set triage.supportsForcedToolChoice=false in a11y/config.json to skip this probe.'
+            );
+            repair -= 1; // this attempt did not consume a repair budget
+            continue;
+          }
+          if (kind === 'image' && useImage) {
+            useImage = false;
+            downgrades.imageDropped = true;
+            messages = buildMessages();
+            log.warn(
+              `${this.opts.modelId} rejected the image block; retrying text-only. This model cannot judge ` +
+                'visual rules from appearance, so the rubric will escalate them rather than dismiss them. ' +
+                'Set triage.supportsImages=false in a11y/config.json to stop attaching images.'
+            );
+            repair -= 1;
+            continue;
+          }
+        }
+        throw err;
+      }
+
+      lastRaw = response;
       inputTokens += response.usage?.inputTokens ?? 0;
       outputTokens += response.usage?.outputTokens ?? 0;
 
@@ -141,11 +208,11 @@ export class BedrockTransport implements Transport {
 
       if (!toolUse) {
         lastIssues = ['model did not call record_verdict'];
-        messages.push({ role: 'assistant', content: blocks.length ? blocks : [{ text: '(empty)' }] });
-        messages.push({
-          role: 'user',
-          content: [{ text: 'You must call the record_verdict tool. Do not answer in prose. Call it now.' }],
-        });
+        messages = [
+          ...messages,
+          { role: 'assistant', content: blocks.length ? blocks : [{ text: '(empty)' }] },
+          { role: 'user', content: [{ text: 'You must call the record_verdict tool. Do not answer in prose. Call it now.' }] },
+        ];
         continue;
       }
 
@@ -161,21 +228,25 @@ export class BedrockTransport implements Transport {
           attempts,
           request: this.redactRequestForTranscript(input),
           rawResponse: toolUse.input,
+          downgrades,
         };
       }
 
       lastIssues = parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
-      messages.push({ role: 'assistant', content: blocks });
-      messages.push({
-        role: 'user',
-        content: [
-          {
-            text:
-              'Your record_verdict payload did not satisfy the schema. Fix exactly these problems and call ' +
-              `record_verdict again:\n- ${lastIssues.join('\n- ')}`,
-          },
-        ],
-      });
+      messages = [
+        ...messages,
+        { role: 'assistant', content: blocks },
+        {
+          role: 'user',
+          content: [
+            {
+              text:
+                'Your record_verdict payload did not satisfy the schema. Fix exactly these problems and call ' +
+                `record_verdict again:\n- ${lastIssues.join('\n- ')}`,
+            },
+          ],
+        },
+      ];
     }
 
     throw new SchemaRepairFailure(
@@ -243,6 +314,11 @@ export class FatalBedrockError extends Error {
 }
 
 function decorate(err: unknown, opts: TransportOptions): Error {
+  // Already classified - pass it through rather than re-wrapping, which would erase the
+  // FatalBedrockError type and with it the caller's ability to adapt to a capability
+  // rejection.
+  if (err instanceof FatalBedrockError) return err;
+
   const name = (err as { name?: string }).name ?? 'Error';
   const msg = (err as { message?: string }).message ?? String(err);
 

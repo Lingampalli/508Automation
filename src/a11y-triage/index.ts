@@ -28,6 +28,29 @@ export {
   type TransportOptions,
 } from './bedrock';
 export { loadSystemPrompt, buildUserMessage, type LoadedPrompt } from './prompt';
+export {
+  ingestAxeDirectory,
+  adaptAxeResults,
+  extractResults,
+  wcagCriteriaFromTags,
+  type AxeResults,
+  type AxeMeta,
+  type AdaptOptions,
+  type AdaptResult,
+  type IngestAxeSummary,
+} from './fromAxe';
+export {
+  computeFingerprint,
+  buildFailureKey,
+  contentHash,
+  normaliseHtml,
+  normaliseSelector,
+  anchorFromHtml,
+  canonicalPathFromUrl,
+  sanitisePageKey,
+  isVolatileIdentifier,
+  type FingerprintInput,
+} from './identity';
 export { readPageCoverage, type PageCoverage, type CoveredPage } from './coverage';
 export { runEval, seedGolden, loadGolden, goldenDir, type EvalReport, type GoldenEntry } from './eval';
 export * from './schema';

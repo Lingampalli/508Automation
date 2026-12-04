@@ -19,7 +19,8 @@
     "a11y:verify-audit": "node dist/a11y-triage/cli.js verify-audit",
     "a11y:review": "node dist/a11y-triage/cli.js review",
     "a11y:eval": "node dist/a11y-triage/cli.js eval",
-    "a11y:eval-seed": "node dist/a11y-triage/cli.js eval-seed"
+    "a11y:eval-seed": "node dist/a11y-triage/cli.js eval-seed",
+    "a11y:ingest-axe": "node dist/a11y-triage/cli.js ingest-axe"
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.637.0",

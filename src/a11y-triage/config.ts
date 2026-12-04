@@ -14,6 +14,8 @@ export interface TriageConfigFile {
     retry: { maxAttempts: number; baseDelayMs: number; maxDelayMs: number };
     schemaRepairAttempts: number;
     attachImages: boolean;
+    supportsForcedToolChoice?: boolean;
+    supportsImages?: boolean;
     budget: {
       maxInputTokensPerRun: number;
       maxOutputTokensPerRun: number;

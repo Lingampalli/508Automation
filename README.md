@@ -8,6 +8,15 @@ reports; the triage CLI exits 0 on findings unless you explicitly pass `--fail-o
 
 Start with **[docs/AIDE-508-integration.md](docs/AIDE-508-integration.md)**.
 
+**Setting up Bedrock?** See **[docs/BEDROCK-SETUP.md](docs/BEDROCK-SETUP.md)** — the three
+values you need, where to find each in the console, and why the endpoint is usually one you
+do not have to set.
+
+**Already have your own axe-core step and want only the triage half?**
+See **[docs/TRIAGE-ONLY.md](docs/TRIAGE-ONLY.md)**. `src/a11y-triage/` has no code
+dependency on the scan layer — its only contract is the JSON in `<outDir>/scans/`, and
+`a11y-triage ingest-axe` converts raw axe output into it.
+
 ## What this does
 
 1. **Scan** — `axe-core` runs inside the live Playwright page, capturing markup, ARIA
@@ -59,11 +68,11 @@ BeforeAll(() => { a11ySelfCheck({ throwOnError: false }); });
 ```bash
 npm install && npm run build
 
-npm test            # 32 engine + governance tests, no browser needed
-npm run test:browser  # 36 more: real Chromium against real axe-core
+npm test              # 32 engine + governance tests, no browser needed
+npm run test:browser  # 53 more: real Chromium against real axe-core
 ```
 
-68 in total. `test:browser` runs `npx playwright install chromium` first, because the two
+85 in total. `test:browser` runs `npx playwright install chromium` first, because the two
 browser suites drive a real page. Verified against Playwright 1.63 and axe-core 4.14;
 nothing in the code depends on either version beyond standard APIs.
 

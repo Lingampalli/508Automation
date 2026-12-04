@@ -163,7 +163,8 @@ async function processGroup(ctx: Ctx, group: FindingGroup): Promise<StoredVerdic
       promptVersion: prompt.version,
       promptHash: prompt.hash,
       schemaVersion: VERDICT_SCHEMA_VERSION,
-      imageAttached: image.attached,
+      // What actually reached the model, not what we meant to send.
+      imageAttached: image.attached && !result.downgrades?.imageDropped,
       cached: false,
       buildNumber: ctx.buildNumber,
       inputTokens: result.inputTokens,
@@ -171,11 +172,16 @@ async function processGroup(ctx: Ctx, group: FindingGroup): Promise<StoredVerdic
       latencyMs: result.latencyMs,
       attempts: result.attempts,
       decidedAt: new Date().toISOString(),
-      ...(enforced.escalated
-        ? { degradedReason: 'dismissal escalated by the confidence floor' }
-        : image.note
-          ? { degradedReason: `image not attached: ${image.note}` }
-          : {}),
+      ...(() => {
+        // Record what weakened this verdict, worst first. A dismissal the floor caught, an
+        // image the model refused, and an image we never had are all different stories.
+        const reasons: string[] = [];
+        if (enforced.escalated) reasons.push('dismissal escalated by the confidence floor');
+        if (result.downgrades?.imageDropped) reasons.push('model rejected the image; judged from markup only');
+        else if (image.note) reasons.push(`image not attached: ${image.note}`);
+        if (result.downgrades?.toolChoiceRelaxed) reasons.push('model rejected a forced toolChoice; relaxed to any');
+        return reasons.length ? { degradedReason: reasons.join('; ') } : {};
+      })(),
     };
 
     // Provenance transcript (S4.5 groundwork, written from Phase 2 so it is never retrofitted).
@@ -301,6 +307,8 @@ export async function runTriage(opts: ResolvedOptions, transportOverride?: Trans
           inference: t.inference,
           retry: t.retry,
           schemaRepairAttempts: t.schemaRepairAttempts,
+          supportsForcedToolChoice: t.supportsForcedToolChoice,
+          supportsImages: t.supportsImages,
         }));
 
   const budget = new Budget(t.budget);

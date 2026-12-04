@@ -21,10 +21,21 @@ environment {
   A11Y_CACHE_DIR       = "${A11Y_CACHE}"
   A11Y_BUILD_NUMBER    = "${env.BUILD_NUMBER}"
 
-  // Bedrock. The region is yours; the endpoint is the bedrock-runtime interface endpoint
-  // in the same VPC, which is why no NAT egress is needed.
   AWS_REGION             = 'us-east-1'
-  A11Y_BEDROCK_ENDPOINT  = 'https://bedrock-runtime.us-east-1.amazonaws.com'
+
+  // A11Y_BEDROCK_ENDPOINT is deliberately NOT set here.
+  //
+  // If your bedrock-runtime VPC interface endpoint has "Private DNS names enabled" - the
+  // default when you create one in the console - then bedrock-runtime.<region>.amazonaws.com
+  // already resolves to the endpoint's private IPs inside the VPC, and the SDK reaches it
+  // with no configuration at all. Setting this variable to the public hostname would be a
+  // no-op that merely looks like it is doing something.
+  //
+  // Set it ONLY when private DNS is disabled on the endpoint, in which case it must be the
+  // endpoint-specific DNS name, not the public one:
+  //   A11Y_BEDROCK_ENDPOINT = 'https://vpce-0abc123def-xyz.bedrock-runtime.us-east-1.vpce.amazonaws.com'
+  //
+  // `a11y-triage preflight` resolves the hostname and tells you which case you are in.
 
   // Deliberately NOT defaulted anywhere in code: the model identity is recorded in every
   // verdict and in the evidence pack, so it has to be a conscious choice that someone

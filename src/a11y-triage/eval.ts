@@ -122,6 +122,8 @@ export async function runEval(opts: ResolvedOptions, threshold: number): Promise
         inference: t.inference,
         retry: t.retry,
         schemaRepairAttempts: t.schemaRepairAttempts,
+        supportsForcedToolChoice: t.supportsForcedToolChoice,
+        supportsImages: t.supportsImages,
       });
 
   const visualRules = new Set(opts.ruleset.visualRules ?? []);
