@@ -1,6 +1,6 @@
 import { getConfig } from './config';
 import { claimPage, completeClaim, flushCoverage, recordSkip, releaseClaim, type ClaimKey } from './coverage';
-import { canonicalPageKey } from './pageIdentity';
+import { canonicalPageKey, sanitisePageKey } from './pageIdentity';
 import { getPage, hasPage } from './pageRef';
 import { runScan } from './scanner';
 import type { ScanResultSummary } from './scanner';
@@ -71,8 +71,18 @@ async function resolveIdentity(options: ScanOptions): Promise<{ key: ClaimKey; c
     }
   }
 
+  // An explicit pageKey names the page, but it must NOT swallow the state label:
+  // { pageKey: 'login' } and { pageKey: 'login', stateLabel: 'modal-open' } are two
+  // different page states and have to claim separately, or page-level dedupe silently
+  // collapses a state a feature author went out of their way to declare.
+  const resolvedKey = options.pageKey
+    ? stateLabel
+      ? `${sanitisePageKey(options.pageKey, 60)}__${sanitisePageKey(stateLabel, 24)}`
+      : sanitisePageKey(options.pageKey, 72)
+    : pageKey;
+
   return {
-    key: { pageKey: options.pageKey ?? pageKey, viewport, theme },
+    key: { pageKey: resolvedKey, viewport, theme },
     canonicalPath: canonical.path,
   };
 }

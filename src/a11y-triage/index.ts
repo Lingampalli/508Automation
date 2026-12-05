@@ -15,6 +15,7 @@ export {
 export { checkApproval, requiredRoles, rolesOf, type ApprovalCheck } from './policy';
 export { buildQueue, type QueueItem } from './queue';
 export { renderReviewPage } from './reviewPage';
+export { computeScanReport, renderScanReport, type ScanReportStats } from './scanReport';
 export { Budget, type BudgetLimits, type BudgetState } from './budget';
 export { VerdictCache, type CacheEntry, type CacheKeyInput } from './cache';
 export {

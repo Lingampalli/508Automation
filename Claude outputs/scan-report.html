@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIDE-508 scan report (before triage) &mdash; build 7001</title>
+<style>
+:root{
+  --bg:#f4f6f7; --surface:#ffffff; --ink:#15211f; --ink-2:#3d4f4d; --ink-3:#5c6f6d;
+  --rule:#ccdada; --accent:#0a5f68; --accent-wash:#e2eff0;
+  --critical:#8f1d14; --serious:#7e4406; --moderate:#17499a; --minor:#4f6260; --ok:#0a5c3b;
+  --critical-bg:#fae6e3; --serious-bg:#faeeda; --moderate-bg:#e3ecf9; --minor-bg:#eceff0; --ok-bg:#dfeee7;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0a1112; --surface:#111c1d; --ink:#e6f0f0; --ink-2:#aec0c0; --ink-3:#8aa0a0;
+    --rule:#223334; --accent:#58c9ce; --accent-wash:#11302f;
+    --critical:#f49a90; --serious:#e2a45c; --moderate:#8fb6f4; --minor:#9fb2b2; --ok:#64c995;
+    --critical-bg:#2c1513; --serious-bg:#2a1f12; --moderate-bg:#121e2e; --minor-bg:#192324; --ok-bg:#0e2620;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+.wrap{max-width:1100px;margin:0 auto;padding:24px 20px 72px}
+a{color:var(--accent)}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+h1{font-size:28px;margin:0 0 8px;line-height:1.2}
+h2{font-size:20px;margin:40px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--rule)}
+h3{font-size:17px;margin:0 0 6px;line-height:1.3}
+h4{font-size:13px;margin:16px 0 6px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-3)}
+p{margin:0 0 10px}
+.lede{color:var(--ink-2);max-width:72ch}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;margin:16px 0 0;padding:0;list-style:none;font-size:13px;color:var(--ink-2)}
+.meta b{color:var(--ink);font-variant-numeric:tabular-nums}
+.banner{background:var(--accent-wash);border-left:4px solid var(--accent);padding:14px 16px;margin:20px 0;border-radius:0 4px 4px 0}
+.banner p{margin:0}
+.banner p+p{margin-top:8px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:800px){.cols{grid-template-columns:1fr}}
+.scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:4px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+caption{text-align:left;font-size:13px;color:var(--ink-3);padding:8px 10px 6px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-3)}
+td.n,th.n{font-variant-numeric:tabular-nums;text-align:right}
+tbody tr:last-child td{border-bottom:0}
+.item{background:var(--surface);border:1px solid var(--rule);border-left-width:5px;border-radius:4px;padding:18px 20px;margin:0 0 16px}
+.item.critical{border-left-color:var(--critical)}
+.item.serious{border-left-color:var(--serious)}
+.item.moderate{border-left-color:var(--moderate)}
+.item.minor{border-left-color:var(--minor)}
+.item.unknown{border-left-color:var(--minor)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px;padding:0;list-style:none}
+.tags li{font-size:12px;padding:2px 8px;border-radius:3px;border:1px solid var(--rule);color:var(--ink-2)}
+.tags li.sev-critical{background:var(--critical-bg);color:var(--critical);border-color:transparent;font-weight:700}
+.tags li.sev-serious{background:var(--serious-bg);color:var(--serious);border-color:transparent;font-weight:700}
+.tags li.sev-moderate{background:var(--moderate-bg);color:var(--moderate);border-color:transparent;font-weight:700}
+.tags li.sev-minor,.tags li.sev-unknown{background:var(--minor-bg);color:var(--minor);border-color:transparent;font-weight:700}
+.tags li.warn{background:var(--serious-bg);color:var(--serious);border-color:transparent}
+.tags li.good{background:var(--ok-bg);color:var(--ok);border-color:transparent}
+pre{background:var(--bg);border:1px solid var(--rule);border-radius:4px;padding:12px 14px;overflow-x:auto;
+  margin:0 0 10px;font-size:12.5px;line-height:1.55;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+figure{margin:0 0 12px}
+figure img{max-width:100%;height:auto;border:1px solid var(--rule);border-radius:4px;background:var(--surface)}
+figcaption{font-size:12px;color:var(--ink-3);margin-top:4px}
+details{border:1px solid var(--rule);border-radius:4px;background:var(--bg);margin:0 0 10px}
+summary{cursor:pointer;padding:9px 12px;font-size:14px;font-weight:600}
+details>*:not(summary){margin:0 12px 12px}
+.empty{background:var(--ok-bg);border-left:4px solid var(--ok);padding:16px;border-radius:0 4px 4px 0}
+.skip{position:absolute;left:-9999px}
+.skip:focus{position:static;display:inline-block;margin:8px;padding:8px 12px;background:var(--surface);border:2px solid var(--accent)}
+footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--rule);font-size:13px;color:var(--ink-3)}
+</style>
+</head>
+<body>
+<a class="skip" href="#findings">Skip to the findings</a>
+<div class="wrap">
+<header>
+  <h1>Raw scan findings &mdash; before triage</h1>
+  <p class="lede">Every violation the scan layer found, exactly as the triage stage will receive it.
+  Nothing here has been assessed by a model and nothing has been suppressed. Compare it against
+  <code>review.html</code> to see what triage changed.</p>
+  <ul class="meta">
+    <li>Build <b>7001</b></li>
+    <li>Commit <b>abc123def456</b></li>
+    <li>Environment <b>test</b></li>
+    <li>Generated <b>2026-12-05T20:52:07.373Z</b></li>
+    <li>Scans <b>3</b></li>
+    <li>Shards <b>1</b></li>
+    <li>Unique findings <b>7</b></li>
+    <li>Occurrences <b>21</b></li>
+  </ul>
+</header>
+
+<div class="banner">
+  <p><strong>This is the input, not a verdict.</strong> "Unique findings" counts distinct fingerprints,
+  so one component failing on several pages is one finding here and one model call in triage.
+  The occurrence count is how many nodes it covers.</p>
+  <p>Triage has not run on this build yet. Run <code>a11y-triage run --out &lt;dir&gt;</code> and
+       <code>review.html</code> will appear beside this file.</p>
+</div>
+
+<h2>Counts</h2>
+<div class="cols">
+  <div class="scroll">
+    <table>
+      <caption>Unique findings by axe impact. Triage may adjust severity, so expect this to shift.</caption>
+      <thead><tr><th scope="col">Impact</th><th scope="col" class="n">Findings</th></tr></thead>
+      <tbody><tr><th scope="row">critical</th><td class="n">5</td></tr><tr><th scope="row">serious</th><td class="n">2</td></tr></tbody>
+    </table>
+  </div>
+  <div class="scroll">
+    <table>
+      <caption>Mapped WCAG success criteria.</caption>
+      <thead><tr><th scope="col">Criterion</th><th scope="col" class="n">Findings</th></tr></thead>
+      <tbody><tr><th scope="row">1.1.1</th><td class="n">1</td></tr><tr><th scope="row">1.4.3</th><td class="n">2</td></tr><tr><th scope="row">4.1.2</th><td class="n">4</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="scroll" style="margin-top:16px">
+  <table>
+    <caption>By rule, worst impact first.</caption>
+    <thead><tr><th scope="col">Rule</th><th scope="col">Impact</th><th scope="col" class="n">Findings</th><th scope="col" class="n">Occurrences</th></tr></thead>
+    <tbody><tr><th scope="row"><code>button-name</code></th><td>critical</td><td class="n">2</td><td class="n">6</td></tr><tr><th scope="row"><code>label</code></th><td>critical</td><td class="n">2</td><td class="n">6</td></tr><tr><th scope="row"><code>image-alt</code></th><td>critical</td><td class="n">1</td><td class="n">3</td></tr><tr><th scope="row"><code>color-contrast</code></th><td>serious</td><td class="n">2</td><td class="n">6</td></tr></tbody>
+  </table>
+</div>
+
+<div class="scroll" style="margin-top:16px">
+  <table>
+    <caption>By page state.</caption>
+    <thead><tr><th scope="col">Page</th><th scope="col" class="n">Findings</th><th scope="col" class="n">Occurrences</th></tr></thead>
+    <tbody><tr><th scope="row">dashboard</th><td class="n">7</td><td class="n">7</td></tr><tr><th scope="row">login</th><td class="n">7</td><td class="n">7</td></tr><tr><th scope="row">login__modal-open</th><td class="n">7</td><td class="n">7</td></tr></tbody>
+  </table>
+</div>
+
+<h2>Scan quality</h2>
+<p class="lede">Signals about the scan itself rather than the application. Triage does not re-report these,
+so this is the only place they are visible &mdash; and several of them predict what triage will decide.</p>
+<div class="scroll">
+  <table>
+    <thead><tr><th scope="col">Signal</th><th scope="col" class="n">Count</th><th scope="col">Why it matters</th></tr></thead>
+    <tbody><tr><th scope="row">Scan artifacts rejected at ingest</th><td class="n">0</td><td class="lede">These findings are NOT in this report or in triage.</td></tr><tr><th scope="row">Findings with partial evidence</th><td class="n">0</td><td class="lede">Triage escalates rather than deciding on incomplete evidence.</td></tr><tr><th scope="row">Findings with no stable anchor</th><td class="n">0</td><td class="lede">Identity falls back to the raw selector and will churn if the DOM shifts.</td></tr><tr><th scope="row">Findings with no screenshot on disk</th><td class="n">0</td><td class="lede">Visual rules among these cannot be judged by appearance.</td></tr><tr><th scope="row">Visual-rule findings that will get an image</th><td class="n">2</td><td class="lede">Triage can assess these by appearance.</td></tr><tr><th scope="row">Visual-rule findings that will NOT</th><td class="n">0</td><td class="lede">Expect NEEDS_HUMAN: the rubric forbids dismissing what the model cannot see.</td></tr><tr><th scope="row">Nodes dropped by the screenshot budget</th><td class="n">0</td><td class="lede">Raise scan.maxScreenshotNodes if this is high.</td></tr><tr><th scope="row">Frames that could not be scanned</th><td class="n">0</td><td class="lede">Cross-origin or detached frames; recorded, not silently dropped.</td></tr><tr><th scope="row">Page states that did not settle cleanly</th><td class="n">0</td><td class="lede">A scan of a moving page is less reliable.</td></tr></tbody>
+  </table>
+</div>
+
+
+
+
+<h2 id="findings">Findings (7)</h2>
+<p class="lede">Ordered by axe impact, then by how many nodes each covers. Expand a section for the
+evidence triage will be given.</p>
+
+<article class="item critical" aria-labelledby="f-0-h">
+  <h3 id="f-0-h">1. button-name &mdash; Buttons must have discernible text</h3>
+  <ul class="tags">
+    <li class="sev-critical">axe impact: critical</li>
+    <li>WCAG 4.1.2</li>
+    <li>3 occurrences on 3 page states</li>
+    <li class="good">evidence: full</li>
+    <li class="good">anchor: testid=menu-toggle</li>
+    <li class="">not a visual rule</li>
+    <li><code>abc990a90e89fc70</code></li>
+  </ul>
+
+  <p>Ensure buttons have discernible text</p>
+  <p><a href="https://dequeuniversity.com/rules/axe/4.14/button-name?application=playwright">axe rule reference</a></p>
+
+  <figure><img src="screenshots/abc990a90e89fc70.png" alt="Screenshot of the page area containing the button-name finding, with the element outlined."><figcaption>Element outlined. Fingerprint <code>abc990a90e89fc70</code>.</figcaption></figure>
+
+  <details>
+    <summary>Markup at scan time</summary>
+    <pre><code>&lt;button class=&quot;icon-btn&quot; data-testid=&quot;menu-toggle&quot;&gt;&lt;/button&gt;</code></pre>
+    
+    
+  </details>
+
+  <details>
+    <summary>axe check detail</summary>
+    <pre><code>button-has-visible-text: Element does not have inner text that is visible to screen readers
+aria-label: aria-label attribute does not exist or is empty
+aria-labelledby: aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty
+non-empty-title: Element has no title attribute
+implicit-label: Element does not have an implicit (wrapped) &lt;label&gt;
+explicit-label: Element does not have an explicit &lt;label&gt;
+presentational-role: Element&#39;s default semantics were not overridden with role=&quot;none&quot; or role=&quot;presentation&quot;</code></pre>
+    <p class="lede">Failed check ids: <code>aria-label,aria-labelledby,button-has-visible-text,explicit-label,implicit-label,non-empty-title,presentational-role</code></p>
+    <p class="lede">Fix any of the following: |   Element does not have inner text that is visible to screen readers |   aria-label attribute does not exist or is empty |   aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty |   Element has no title attribute |   Element does not have an implicit (wrapped) &lt;label&gt; |   Element does not have an explicit &lt;label&gt; |   Element&#39;s default semantics were not overridden with role=&quot;none&quot; or role=&quot;presentation&quot;</p>
+  </details>
+
+  <details><summary>Computed styles at scan time</summary><div class="scroll"><table><tbody><tr><th scope="row">display</th><td><code>inline-block</code></td></tr><tr><th scope="row">opacity</th><td><code>1</code></td></tr><tr><th scope="row">position</th><td><code>static</code></td></tr><tr><th scope="row">visibility</th><td><code>visible</code></td></tr><tr><th scope="row">x-effective-background-color</th><td><code>rgb(238, 238, 238)</code></td></tr><tr><th scope="row">x-has-background-image</th><td><code>false</code></td></tr></tbody></table></div></details>
+
+  <details>
+    <summary>ARIA and placement</summary>
+    <p class="lede">tag <code>button</code>, role <code>none</code>,
+       accessible name <em>none</em></p>
+    <p class="lede">disabled false &middot; aria-hidden false &middot;
+       focusable true &middot; tabindex none</p>
+    <p class="lede">landmarks: form &amp;rarr; main</p>
+    <p class="lede">geometry: 28&times;28 at (214,137), visible true</p>
+    <p class="lede">selector: <code>button[data-testid=&quot;menu-toggle&quot;]</code></p>
+  </details>
+
+  <details>
+    <summary>Where it occurs</summary>
+    <p class="lede">Pages: dashboard, login, login__modal-open</p>
+    <p class="lede">Viewports: desktop &middot; Themes: light</p>
+  </details>
+</article>
+
+<article class="item critical" aria-labelledby="f-1-h">
+  <h3 id="f-1-h">2. button-name &mdash; Buttons must have discernible text</h3>
+  <ul class="tags">
+    <li class="sev-critical">axe impact: critical</li>
+    <li>WCAG 4.1.2</li>
+    <li>3 occurrences on 3 page states</li>
+    <li class="good">evidence: full</li>
+    <li class="good">anchor: testid=submit-btn</li>
+    <li class="">not a visual rule</li>
+    <li><code>0563befefe6f1633</code></li>
+  </ul>
+
+  <p>Ensure buttons have discernible text</p>
+  <p><a href="https://dequeuniversity.com/rules/axe/4.14/button-name?application=playwright">axe rule reference</a></p>
+
+  <figure><img src="screenshots/0563befefe6f1633.png" alt="Screenshot of the page area containing the button-name finding, with the element outlined."><figcaption>Element outlined. Fingerprint <code>0563befefe6f1633</code>.</figcaption></figure>
+
+  <details>
+    <summary>Markup at scan time</summary>
+    <pre><code>&lt;button class=&quot;icon-btn&quot; data-testid=&quot;submit-btn&quot; aria-disabled=&quot;true&quot;&gt;&lt;/button&gt;</code></pre>
+    
+    
+  </details>
+
+  <details>
+    <summary>axe check detail</summary>
+    <pre><code>button-has-visible-text: Element does not have inner text that is visible to screen readers
+aria-label: aria-label attribute does not exist or is empty
+aria-labelledby: aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty
+non-empty-title: Element has no title attribute
+implicit-label: Element does not have an implicit (wrapped) &lt;label&gt;
+explicit-label: Element does not have an explicit &lt;label&gt;
+presentational-role: Element&#39;s default semantics were not overridden with role=&quot;none&quot; or role=&quot;presentation&quot;</code></pre>
+    <p class="lede">Failed check ids: <code>aria-label,aria-labelledby,button-has-visible-text,explicit-label,implicit-label,non-empty-title,presentational-role</code></p>
+    <p class="lede">Fix any of the following: |   Element does not have inner text that is visible to screen readers |   aria-label attribute does not exist or is empty |   aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty |   Element has no title attribute |   Element does not have an implicit (wrapped) &lt;label&gt; |   Element does not have an explicit &lt;label&gt; |   Element&#39;s default semantics were not overridden with role=&quot;none&quot; or role=&quot;presentation&quot;</p>
+  </details>
+
+  <details><summary>Computed styles at scan time</summary><div class="scroll"><table><tbody><tr><th scope="row">display</th><td><code>inline-block</code></td></tr><tr><th scope="row">opacity</th><td><code>1</code></td></tr><tr><th scope="row">position</th><td><code>static</code></td></tr><tr><th scope="row">visibility</th><td><code>visible</code></td></tr><tr><th scope="row">x-effective-background-color</th><td><code>rgb(238, 238, 238)</code></td></tr><tr><th scope="row">x-has-background-image</th><td><code>false</code></td></tr></tbody></table></div></details>
+
+  <details>
+    <summary>ARIA and placement</summary>
+    <p class="lede">tag <code>button</code>, role <code>none</code>,
+       accessible name <em>none</em></p>
+    <p class="lede">disabled true &middot; aria-hidden false &middot;
+       focusable true &middot; tabindex none</p>
+    <p class="lede">landmarks: form &amp;rarr; main</p>
+    <p class="lede">geometry: 28&times;28 at (310,137), visible true</p>
+    <p class="lede">selector: <code>button[data-testid=&quot;submit-btn&quot;]</code></p>
+  </details>
+
+  <details>
+    <summary>Where it occurs</summary>
+    <p class="lede">Pages: dashboard, login, login__modal-open</p>
+    <p class="lede">Viewports: desktop &middot; Themes: light</p>
+  </details>
+</article>
+
+<article class="item critical" aria-labelledby="f-2-h">
+  <h3 id="f-2-h">3. image-alt &mdash; Images must have alternative text</h3>
+  <ul class="tags">
+    <li class="sev-critical">axe impact: critical</li>
+    <li>WCAG 1.1.1</li>
+    <li>3 occurrences on 3 page states</li>
+    <li class="good">evidence: full</li>
+    <li class="good">anchor: id=main-content</li>
+    <li class="">not a visual rule</li>
+    <li><code>497dba342a1c35df</code></li>
+  </ul>
+
+  <p>Ensure &lt;img&gt; elements have alternative text or a role of none or presentation</p>
+  <p><a href="https://dequeuniversity.com/rules/axe/4.14/image-alt?application=playwright">axe rule reference</a></p>
+
+  <figure><img src="screenshots/497dba342a1c35df.png" alt="Screenshot of the page area containing the image-alt finding, with the element outlined."><figcaption>Element outlined. Fingerprint <code>497dba342a1c35df</code>.</figcaption></figure>
+
+  <details>
+    <summary>Markup at scan time</summary>
+    <pre><code>&lt;img src=&quot;data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7&quot; width=&quot;40&quot; height=&quot;40&quot;&gt;</code></pre>
+    
+    
+  </details>
+
+  <details>
+    <summary>axe check detail</summary>
+    <pre><code>has-alt: Element does not have an alt attribute
+aria-label: aria-label attribute does not exist or is empty
+aria-labelledby: aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty
+non-empty-title: Element has no title attribute
+presentational-role: Element&#39;s default semantics were not overridden with role=&quot;none&quot; or role=&quot;presentation&quot;</code></pre>
+    <p class="lede">Failed check ids: <code>aria-label,aria-labelledby,has-alt,non-empty-title,presentational-role</code></p>
+    <p class="lede">Fix any of the following: |   Element does not have an alt attribute |   aria-label attribute does not exist or is empty |   aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty |   Element has no title attribute |   Element&#39;s default semantics were not overridden with role=&quot;none&quot; or role=&quot;presentation&quot;</p>
+  </details>
+
+  <details><summary>Computed styles at scan time</summary><div class="scroll"><table><tbody><tr><th scope="row">display</th><td><code>inline</code></td></tr><tr><th scope="row">opacity</th><td><code>1</code></td></tr><tr><th scope="row">position</th><td><code>static</code></td></tr><tr><th scope="row">visibility</th><td><code>visible</code></td></tr><tr><th scope="row">x-effective-background-color</th><td><code>rgb(255, 255, 255)</code></td></tr><tr><th scope="row">x-has-background-image</th><td><code>false</code></td></tr></tbody></table></div></details>
+
+  <details>
+    <summary>ARIA and placement</summary>
+    <p class="lede">tag <code>img</code>, role <code>none</code>,
+       accessible name <em>none</em></p>
+    <p class="lede">disabled false &middot; aria-hidden false &middot;
+       focusable false &middot; tabindex none</p>
+    <p class="lede">landmarks: main</p>
+    <p class="lede">geometry: 40&times;40 at (24,214), visible true</p>
+    <p class="lede">selector: <code>img</code></p>
+  </details>
+
+  <details>
+    <summary>Where it occurs</summary>
+    <p class="lede">Pages: dashboard, login, login__modal-open</p>
+    <p class="lede">Viewports: desktop &middot; Themes: light</p>
+  </details>
+</article>
+
+<article class="item critical" aria-labelledby="f-3-h">
+  <h3 id="f-3-h">4. label &mdash; Form elements must have labels</h3>
+  <ul class="tags">
+    <li class="sev-critical">axe impact: critical</li>
+    <li>WCAG 4.1.2</li>
+    <li>3 occurrences on 3 page states</li>
+    <li class="good">evidence: full</li>
+    <li class="good">anchor: testid=username-field</li>
+    <li class="">not a visual rule</li>
+    <li><code>43d54de57af5a893</code></li>
+  </ul>
+
+  <p>Ensure every form element has a label</p>
+  <p><a href="https://dequeuniversity.com/rules/axe/4.14/label?application=playwright">axe rule reference</a></p>
+
+  <figure><img src="screenshots/43d54de57af5a893.png" alt="Screenshot of the page area containing the label finding, with the element outlined."><figcaption>Element outlined. Fingerprint <code>43d54de57af5a893</code>.</figcaption></figure>
+
+  <details>
+    <summary>Markup at scan time</summary>
+    <pre><code>&lt;input type=&quot;text&quot; id=&quot;username&quot; data-testid=&quot;username-field&quot; style=&quot;&quot;&gt;</code></pre>
+    
+    
+  </details>
+
+  <details>
+    <summary>axe check detail</summary>
+    <pre><code>implicit-label: Element does not have an implicit (wrapped) &lt;label&gt;
+explicit-label: Element does not have an explicit &lt;label&gt;
+aria-label: aria-label attribute does not exist or is empty
+aria-labelledby: aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty
+non-empty-title: Element has no title attribute
+non-empty-placeholder: Element has no placeholder attribute
+presentational-role: Element&#39;s default semantics were not overridden with role=&quot;none&quot; or role=&quot;presentation&quot;</code></pre>
+    <p class="lede">Failed check ids: <code>aria-label,aria-labelledby,explicit-label,implicit-label,non-empty-placeholder,non-empty-title,presentational-role</code></p>
+    <p class="lede">Fix any of the following: |   Element does not have an implicit (wrapped) &lt;label&gt; |   Element does not have an explicit &lt;label&gt; |   aria-label attribute does not exist or is empty |   aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty |   Element has no title attribute |   Element has no placeholder attribute |   Element&#39;s default semantics were not overridden with role=&quot;none&quot; or role=&quot;presentation&quot;</p>
+  </details>
+
+  <details><summary>Computed styles at scan time</summary><div class="scroll"><table><tbody><tr><th scope="row">display</th><td><code>inline-block</code></td></tr><tr><th scope="row">opacity</th><td><code>1</code></td></tr><tr><th scope="row">position</th><td><code>static</code></td></tr><tr><th scope="row">visibility</th><td><code>visible</code></td></tr><tr><th scope="row">x-effective-background-color</th><td><code>rgb(255, 255, 255)</code></td></tr><tr><th scope="row">x-has-background-image</th><td><code>false</code></td></tr></tbody></table></div></details>
+
+  <details>
+    <summary>ARIA and placement</summary>
+    <p class="lede">tag <code>input</code>, role <code>none</code>,
+       accessible name <em>none</em></p>
+    <p class="lede">disabled false &middot; aria-hidden false &middot;
+       focusable true &middot; tabindex none</p>
+    <p class="lede">landmarks: form &amp;rarr; main</p>
+    <p class="lede">geometry: 185&times;21 at (24,148), visible true</p>
+    <p class="lede">selector: <code>#username</code></p>
+  </details>
+
+  <details>
+    <summary>Where it occurs</summary>
+    <p class="lede">Pages: dashboard, login, login__modal-open</p>
+    <p class="lede">Viewports: desktop &middot; Themes: light</p>
+  </details>
+</article>
+
+<article class="item critical" aria-labelledby="f-4-h">
+  <h3 id="f-4-h">5. label &mdash; Form elements must have labels</h3>
+  <ul class="tags">
+    <li class="sev-critical">axe impact: critical</li>
+    <li>WCAG 4.1.2</li>
+    <li>3 occurrences on 3 page states</li>
+    <li class="good">evidence: full</li>
+    <li class="good">anchor: name=applicantSsn</li>
+    <li class="">not a visual rule</li>
+    <li><code>003908cd5d2ea6fb</code></li>
+  </ul>
+
+  <p>Ensure every form element has a label</p>
+  <p><a href="https://dequeuniversity.com/rules/axe/4.14/label?application=playwright">axe rule reference</a></p>
+
+  <figure><img src="screenshots/003908cd5d2ea6fb.png" alt="Screenshot of the page area containing the label finding, with the element outlined."><figcaption>Element outlined. Fingerprint <code>003908cd5d2ea6fb</code>.</figcaption></figure>
+
+  <details>
+    <summary>Markup at scan time</summary>
+    <pre><code>&lt;input type=&quot;text&quot; name=&quot;applicantSsn&quot; value=&quot;[REDACTED]&quot; style=&quot;&quot;&gt;</code></pre>
+    
+    <p class="lede">Redacted: attr:value, field:applicantSsn</p>
+  </details>
+
+  <details>
+    <summary>axe check detail</summary>
+    <pre><code>implicit-label: Element does not have an implicit (wrapped) &lt;label&gt;
+explicit-label: Element does not have an explicit &lt;label&gt;
+aria-label: aria-label attribute does not exist or is empty
+aria-labelledby: aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty
+non-empty-title: Element has no title attribute
+non-empty-placeholder: Element has no placeholder attribute
+presentational-role: Element&#39;s default semantics were not overridden with role=&quot;none&quot; or role=&quot;presentation&quot;</code></pre>
+    <p class="lede">Failed check ids: <code>aria-label,aria-labelledby,explicit-label,implicit-label,non-empty-placeholder,non-empty-title,presentational-role</code></p>
+    <p class="lede">Fix any of the following: |   Element does not have an implicit (wrapped) &lt;label&gt; |   Element does not have an explicit &lt;label&gt; |   aria-label attribute does not exist or is empty |   aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty |   Element has no title attribute |   Element has no placeholder attribute |   Element&#39;s default semantics were not overridden with role=&quot;none&quot; or role=&quot;presentation&quot;</p>
+  </details>
+
+  <details><summary>Computed styles at scan time</summary><div class="scroll"><table><tbody><tr><th scope="row">display</th><td><code>inline-block</code></td></tr><tr><th scope="row">opacity</th><td><code>1</code></td></tr><tr><th scope="row">position</th><td><code>static</code></td></tr><tr><th scope="row">visibility</th><td><code>visible</code></td></tr><tr><th scope="row">x-effective-background-color</th><td><code>rgb(255, 255, 255)</code></td></tr><tr><th scope="row">x-has-background-image</th><td><code>false</code></td></tr></tbody></table></div></details>
+
+  <details>
+    <summary>ARIA and placement</summary>
+    <p class="lede">tag <code>input</code>, role <code>none</code>,
+       accessible name <em>none</em></p>
+    <p class="lede">disabled false &middot; aria-hidden false &middot;
+       focusable true &middot; tabindex none</p>
+    <p class="lede">landmarks: form &amp;rarr; main</p>
+    <p class="lede">geometry: 185&times;21 at (343,148), visible true</p>
+    <p class="lede">selector: <code>input[name=&quot;applicantSsn&quot;]</code></p>
+  </details>
+
+  <details>
+    <summary>Where it occurs</summary>
+    <p class="lede">Pages: dashboard, login, login__modal-open</p>
+    <p class="lede">Viewports: desktop &middot; Themes: light</p>
+  </details>
+</article>
+
+<article class="item serious" aria-labelledby="f-5-h">
+  <h3 id="f-5-h">6. color-contrast &mdash; Elements must meet minimum color contrast ratio thresholds</h3>
+  <ul class="tags">
+    <li class="sev-serious">axe impact: serious</li>
+    <li>WCAG 1.4.3</li>
+    <li>3 occurrences on 3 page states</li>
+    <li class="good">evidence: full</li>
+    <li class="good">anchor: testid=contrast-note</li>
+    <li class="good">image will be sent to triage</li>
+    <li><code>339cbd322ad2f4a7</code></li>
+  </ul>
+
+  <p>Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds</p>
+  <p><a href="https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=playwright">axe rule reference</a></p>
+
+  <figure><img src="screenshots/339cbd322ad2f4a7.png" alt="Screenshot of the page area containing the color-contrast finding, with the element outlined."><figcaption>Element outlined. Fingerprint <code>339cbd322ad2f4a7</code>.</figcaption></figure>
+
+  <details>
+    <summary>Markup at scan time</summary>
+    <pre><code>&lt;p class=&quot;low-contrast&quot; data-testid=&quot;contrast-note&quot;&gt;Your session will expire in 5 minutes.&lt;/p&gt;</code></pre>
+    
+    
+  </details>
+
+  <details>
+    <summary>axe check detail</summary>
+    <pre><code>color-contrast: Element has insufficient color contrast of 2.52 (foreground color: #a3a3a3, background color: #ffffff, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1</code></pre>
+    <p class="lede">Failed check ids: <code>color-contrast</code></p>
+    <p class="lede">Fix any of the following: |   Element has insufficient color contrast of 2.52 (foreground color: #a3a3a3, background color: #ffffff, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1</p>
+  </details>
+
+  <details><summary>Computed styles at scan time</summary><div class="scroll"><table><tbody><tr><th scope="row">background-color</th><td><code>rgb(255, 255, 255)</code></td></tr><tr><th scope="row">background-image</th><td><code>none</code></td></tr><tr><th scope="row">color</th><td><code>rgb(163, 163, 163)</code></td></tr><tr><th scope="row">display</th><td><code>block</code></td></tr><tr><th scope="row">font-size</th><td><code>14px</code></td></tr><tr><th scope="row">font-weight</th><td><code>400</code></td></tr><tr><th scope="row">opacity</th><td><code>1</code></td></tr><tr><th scope="row">position</th><td><code>static</code></td></tr><tr><th scope="row">text-shadow</th><td><code>none</code></td></tr><tr><th scope="row">visibility</th><td><code>visible</code></td></tr><tr><th scope="row">x-effective-background-color</th><td><code>rgb(255, 255, 255)</code></td></tr><tr><th scope="row">x-has-background-image</th><td><code>false</code></td></tr></tbody></table></div></details>
+
+  <details>
+    <summary>ARIA and placement</summary>
+    <p class="lede">tag <code>p</code>, role <code>none</code>,
+       accessible name <code>Your session will expire in 5 minutes.</code></p>
+    <p class="lede">disabled false &middot; aria-hidden false &middot;
+       focusable false &middot; tabindex none</p>
+    <p class="lede">landmarks: form &amp;rarr; main</p>
+    <p class="lede">geometry: 1392&times;17 at (24,106), visible true</p>
+    <p class="lede">selector: <code>p[data-testid=&quot;contrast-note&quot;]</code></p>
+  </details>
+
+  <details>
+    <summary>Where it occurs</summary>
+    <p class="lede">Pages: dashboard, login, login__modal-open</p>
+    <p class="lede">Viewports: desktop &middot; Themes: light</p>
+  </details>
+</article>
+
+<article class="item serious" aria-labelledby="f-6-h">
+  <h3 id="f-6-h">7. color-contrast &mdash; Elements must meet minimum color contrast ratio thresholds</h3>
+  <ul class="tags">
+    <li class="sev-serious">axe impact: serious</li>
+    <li>WCAG 1.4.3</li>
+    <li>3 occurrences on 3 page states</li>
+    <li class="good">evidence: full</li>
+    <li class="good">anchor: testid=contact</li>
+    <li class="good">image will be sent to triage</li>
+    <li><code>eec13b6d34f090d4</code></li>
+  </ul>
+
+  <p>Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds</p>
+  <p><a href="https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=playwright">axe rule reference</a></p>
+
+  <figure><img src="screenshots/eec13b6d34f090d4.png" alt="Screenshot of the page area containing the color-contrast finding, with the element outlined."><figcaption>Element outlined. Fingerprint <code>eec13b6d34f090d4</code>.</figcaption></figure>
+
+  <details>
+    <summary>Markup at scan time</summary>
+    <pre><code>&lt;p class=&quot;low-contrast&quot; data-testid=&quot;contact&quot;&gt;Email [REDACTED] or call [REDACTED].&lt;/p&gt;</code></pre>
+    
+    <p class="lede">Redacted: pattern:email, pattern:ssn</p>
+  </details>
+
+  <details>
+    <summary>axe check detail</summary>
+    <pre><code>color-contrast: Element has insufficient color contrast of 2.52 (foreground color: #a3a3a3, background color: #ffffff, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1</code></pre>
+    <p class="lede">Failed check ids: <code>color-contrast</code></p>
+    <p class="lede">Fix any of the following: |   Element has insufficient color contrast of 2.52 (foreground color: #a3a3a3, background color: #ffffff, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1</p>
+  </details>
+
+  <details><summary>Computed styles at scan time</summary><div class="scroll"><table><tbody><tr><th scope="row">background-color</th><td><code>rgb(255, 255, 255)</code></td></tr><tr><th scope="row">background-image</th><td><code>none</code></td></tr><tr><th scope="row">color</th><td><code>rgb(163, 163, 163)</code></td></tr><tr><th scope="row">display</th><td><code>block</code></td></tr><tr><th scope="row">font-size</th><td><code>14px</code></td></tr><tr><th scope="row">font-weight</th><td><code>400</code></td></tr><tr><th scope="row">opacity</th><td><code>1</code></td></tr><tr><th scope="row">position</th><td><code>static</code></td></tr><tr><th scope="row">text-shadow</th><td><code>none</code></td></tr><tr><th scope="row">visibility</th><td><code>visible</code></td></tr><tr><th scope="row">x-effective-background-color</th><td><code>rgb(255, 255, 255)</code></td></tr><tr><th scope="row">x-has-background-image</th><td><code>false</code></td></tr></tbody></table></div></details>
+
+  <details>
+    <summary>ARIA and placement</summary>
+    <p class="lede">tag <code>p</code>, role <code>none</code>,
+       accessible name <code>Email [REDACTED] or call [REDACTED].</code></p>
+    <p class="lede">disabled false &middot; aria-hidden false &middot;
+       focusable false &middot; tabindex none</p>
+    <p class="lede">landmarks: form &amp;rarr; main</p>
+    <p class="lede">geometry: 1392&times;17 at (24,183), visible true</p>
+    <p class="lede">selector: <code>p[data-testid=&quot;contact&quot;]</code></p>
+  </details>
+
+  <details>
+    <summary>Where it occurs</summary>
+    <p class="lede">Pages: dashboard, login, login__modal-open</p>
+    <p class="lede">Viewports: desktop &middot; Themes: light</p>
+  </details>
+</article>
+
+<footer>
+  <p>Shards seen: smoke.</p>
+  <p>Automated scanning covers a documented subset of WCAG 2.1 AA. Keyboard navigation, focus order and
+     screen reader behaviour are not covered here, so this page is not a statement of conformance.</p>
+</footer>
+</div>
+</body>
+</html>

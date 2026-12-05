@@ -21,8 +21,9 @@
     "a11y:review": "node dist/a11y-triage/cli.js review",
     "a11y:eval": "node dist/a11y-triage/cli.js eval",
     "a11y:eval-seed": "node dist/a11y-triage/cli.js eval-seed",
-    "test:browser": "npx playwright install chromium && node test/scanlayer.test.js /tmp/aide508-test && node test/coverage.test.js /tmp/aide508-test && node test/adapter.test.js /tmp/aide508-test",
-    "a11y:ingest-axe": "node dist/a11y-triage/cli.js ingest-axe"
+    "test:browser": "npx playwright install chromium && node test/scanlayer.test.js /tmp/aide508-test && node test/coverage.test.js /tmp/aide508-test && node test/adapter.test.js /tmp/aide508-test && node test/scanreport.test.js /tmp/aide508-test",
+    "a11y:ingest-axe": "node dist/a11y-triage/cli.js ingest-axe",
+    "a11y:scan-report": "node dist/a11y-triage/cli.js scan-report"
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.637.0",

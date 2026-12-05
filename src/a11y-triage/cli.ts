@@ -7,6 +7,7 @@ import { resolveOptions, type CliFlags } from './config';
 import { runTriage } from './engine';
 import { runEval, seedGolden } from './eval';
 import { ingestAxeDirectory } from './fromAxe';
+import { computeScanReport, renderScanReport } from './scanReport';
 import { ingestScans } from './ingest';
 import { loadSuppressions } from './suppressions';
 import { log, setQuiet, writeJson } from './util';
@@ -30,6 +31,8 @@ a11y-triage <command> [options]
 
 Commands
   run                   Triage all scans in --scans, apply suppressions, write the pack outputs
+  scan-report           Render every raw violation to scan-report.html BEFORE triage, so the
+                        triage result can be compared against its input. No model calls.
   ingest-axe            Convert raw axe-core JSON into scan.v1 artifacts (use this when you
                         already have your own axe integration and want only the triage half)
   preflight             Prove Bedrock reachability, auth and model access before a real run
@@ -350,6 +353,62 @@ function cmdIngestAxe(flags: CliFlags & Record<string, string | boolean>): numbe
   return 0;
 }
 
+/**
+ * scan-report: the pre-triage snapshot.
+ *
+ * Built on ingestScans - the same function the engine calls - so the page shows exactly the
+ * findings, groupings and occurrence counts triage will act on. A difference between this
+ * page and review.html is therefore always a triage decision, never a difference in how the
+ * two pages happened to read the artifacts.
+ */
+function cmdScanReport(flags: CliFlags): number {
+  const opts = resolveOptions(flags, false);
+  const ingest = ingestScans(opts.scansDir);
+
+  if (!ingest.scans.length) {
+    log.error(`No scan artifacts found in ${opts.scansDir}`);
+    for (const r of ingest.rejected) log.error(`  rejected ${r.file}: ${r.reason}`);
+    return 1;
+  }
+
+  const stats = computeScanReport(ingest, opts);
+  const html = renderScanReport(stats, ingest, opts);
+
+  fs.mkdirSync(opts.outDir, { recursive: true });
+  const htmlFile = path.join(opts.outDir, 'scan-report.html');
+  const jsonFile = path.join(opts.outDir, 'scan-report.json');
+  fs.writeFileSync(htmlFile, html, 'utf8');
+  writeJson(jsonFile, stats);
+
+  log.step('Scan report (before triage)');
+  log.info(`  scans ingested:    ${stats.scansIngested}${stats.scansRejected.length ? ` (${stats.scansRejected.length} rejected)` : ''}`);
+  log.info(`  unique findings:   ${stats.uniqueFindings} across ${stats.totalOccurrences} occurrence(s)`);
+  log.info(`  by axe impact:     ${Object.entries(stats.byImpact).map(([k, v]) => `${k}=${v}`).join(' ') || 'none'}`);
+  log.info(`  rules involved:    ${stats.byRule.length}`);
+  log.info(`  WCAG criteria:     ${stats.byCriterion.map((c) => c.criterion).join(', ') || 'none mapped'}`);
+
+  const q = stats.quality;
+  if (q.partialEvidence || q.noStableAnchor || q.visualRulesWithoutImage || q.notScannable || q.screenshotBudgetSkipped) {
+    log.info('');
+    log.info('  scan quality:');
+    if (q.partialEvidence) log.info(`    ${q.partialEvidence} finding(s) with partial evidence -> triage will escalate these`);
+    if (q.noStableAnchor) log.info(`    ${q.noStableAnchor} finding(s) with no stable anchor -> identity will churn on DOM shifts`);
+    if (q.visualRulesWithoutImage) log.info(`    ${q.visualRulesWithoutImage} visual-rule finding(s) with no image -> expect NEEDS_HUMAN`);
+    if (q.screenshotBudgetSkipped) log.info(`    ${q.screenshotBudgetSkipped} node(s) dropped by the screenshot budget`);
+    if (q.notScannable) log.info(`    ${q.notScannable} frame(s) could not be scanned`);
+  }
+
+  log.info('');
+  log.info(`  report: ${htmlFile}`);
+  log.info(`  json:   ${jsonFile}`);
+  if (!stats.triageHasRun) {
+    log.info('');
+    log.info(`  next: node dist/a11y-triage/cli.js run --out ${opts.outDir}`);
+    log.info('        then compare scan-report.html against review.html');
+  }
+  return 0;
+}
+
 function cmdValidateScans(flags: CliFlags): number {  const opts = resolveOptions(flags, false);
   const ingest = ingestScans(opts.scansDir);
   log.info(`${ingest.scans.length} valid, ${ingest.rejected.length} rejected in ${opts.scansDir}`);
@@ -490,6 +549,9 @@ async function main(): Promise<void> {
         break;
       case 'preflight':
         code = await cmdPreflight(flags);
+        break;
+      case 'scan-report':
+        code = cmdScanReport(flags);
         break;
       case 'ingest-axe':
         code = cmdIngestAxe(flags);
