@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { outputDir, shardId } from './config';
-import type { ScanArtifact, RunContext } from './types';
+import { outputDir, shardId } from './config.js';
+import type { ScanArtifact, RunContext } from './types.js';
 
 /**
  * Artifact layout on the shared EFS build folder (S1.7).

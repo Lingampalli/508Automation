@@ -9,6 +9,50 @@ const shots = path.join(OUT, 'screenshots');
 const shards = path.join(OUT, 'shards');
 for (const d of [scans, shots, shards]) fs.mkdirSync(d, { recursive: true });
 
+/*
+ * Seed the config fixture every triage suite resolves --repo-root against.
+ *
+ * All six suites compute REPO as <tmp>/repo and expect <tmp>/repo/a11y to hold a real config
+ * set, but nothing created it, so a run against a clean temp directory failed in the first
+ * suite with "Could not locate a11y/config.json". Copying the repo's own a11y/ here keeps the
+ * fixture honest - the tests exercise the config that actually ships - and makes `npm test`
+ * work from nothing.
+ */
+const TMP = path.resolve(OUT, '..', '..');
+const repoA11y = path.join(TMP, 'repo', 'a11y');
+fs.mkdirSync(path.dirname(repoA11y), { recursive: true });
+fs.cpSync(path.join(__dirname, '..', 'a11y'), repoA11y, { recursive: true });
+
+/*
+ * Two of those six files are overridden, because the shipped copies are deliberately unusable:
+ *
+ *  - approvers.json ships REPLACE.* placeholders so nobody can approve a dismissal by
+ *    accident. The governance suites need real ids, and they must be the ones the assertions
+ *    name: jane.sme holds 'sme' only, bob.program holds 'program' only, and both.roles holds
+ *    both (so "one person cannot be the two distinct approvers" is testable). nobody@agency.gov
+ *    is deliberately absent - a test asserts it is rejected as unlisted.
+ *  - suppressions.yaml is reset to empty, because the suites share this fixture and each one
+ *    writes its own cases into it. Left as-is, whatever the previous suite wrote leaks into the
+ *    next, which is how a clean run used to fail in four suites at once.
+ */
+fs.writeFileSync(
+  path.join(repoA11y, 'approvers.json'),
+  JSON.stringify(
+    {
+      _comment: 'Test fixture. Not the shipped approver set.',
+      approvers: [
+        { id: 'jane.sme@agency.gov', name: 'Jane - Accessibility SME', roles: ['sme'] },
+        { id: 'bob.program@agency.gov', name: 'Bob - 508 Program Approver', roles: ['program'] },
+        { id: 'both.roles@agency.gov', name: 'Both Roles', roles: ['sme', 'program'] },
+      ],
+    },
+    null,
+    2
+  ),
+  'utf8'
+);
+fs.writeFileSync(path.join(repoA11y, 'suppressions.yaml'), 'version: 1\nsuppressions: []\n', 'utf8');
+
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 function run(shardId) {

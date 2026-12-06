@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { readJson } from './util';
+import { readJson } from './util.js';
 
 export interface TriageConfigFile {
   configVersion: string;

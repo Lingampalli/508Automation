@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Page } from '@playwright/test';
-import { getConfig } from './config';
-import type { NodeGeometry } from './types';
+import { getConfig } from './config.js';
+import type { NodeGeometry } from './types.js';
 
 /**
  * Deterministic, annotated screenshots (S1.5).

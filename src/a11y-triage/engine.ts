@@ -1,19 +1,19 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { AuditLog } from './auditLog';
-import { BedrockTransport, DryRunTransport, FatalBedrockError, MAX_IMAGE_BYTES, SchemaRepairFailure, type Transport } from './bedrock';
-import { Budget } from './budget';
-import { VerdictCache, type CacheKeyInput } from './cache';
-import type { ResolvedOptions } from './config';
-import { ingestScans, type FindingGroup } from './ingest';
-import { buildQueue, type QueueItem } from './queue';
-import { readPageCoverage } from './coverage';
-import { buildUserMessage, loadSystemPrompt } from './prompt';
-import { renderReviewPage } from './reviewPage';
-import type { EffectiveStatus, ModelVerdict, Provenance, StoredVerdict, TriageSummary } from './schema';
-import { enforceVerdictInvariants } from './schema';
-import { coverageFor, daysToExpiry, loadSuppressions, type Coverage } from './suppressions';
-import { createLimiter, listFiles, log, readJson, writeJson } from './util';
+import { AuditLog } from './auditLog.js';
+import { BedrockTransport, DryRunTransport, FatalBedrockError, MAX_IMAGE_BYTES, SchemaRepairFailure, type Transport } from './bedrock.js';
+import { Budget } from './budget.js';
+import { VerdictCache, type CacheKeyInput } from './cache.js';
+import type { ResolvedOptions } from './config.js';
+import { ingestScans, type FindingGroup } from './ingest.js';
+import { buildQueue, type QueueItem } from './queue.js';
+import { readPageCoverage } from './coverage.js';
+import { buildUserMessage, loadSystemPrompt } from './prompt.js';
+import { renderReviewPage } from './reviewPage.js';
+import type { EffectiveStatus, ModelVerdict, Provenance, StoredVerdict, TriageSummary } from './schema.js';
+import { enforceVerdictInvariants } from './schema.js';
+import { coverageFor, daysToExpiry, loadSuppressions, type Coverage } from './suppressions.js';
+import { createLimiter, listFiles, log, readJson, writeJson } from './util.js';
 
 const VERDICT_SCHEMA_VERSION = 'verdict.v1';
 

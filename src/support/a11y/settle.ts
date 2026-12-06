@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
-import { getConfig } from './config';
-import type { SettleReport } from './types';
+import { getConfig } from './config.js';
+import type { SettleReport } from './types.js';
 
 const DISABLE_ANIMATION_CSS = `
 *, *::before, *::after {

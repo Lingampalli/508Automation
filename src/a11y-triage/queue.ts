@@ -1,10 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { ResolvedOptions } from './config';
-import type { FindingGroup } from './ingest';
-import { requiredRoles } from './policy';
-import type { StoredVerdict } from './schema';
-import { suppressionTemplate, type Coverage } from './suppressions';
+import type { ResolvedOptions } from './config.js';
+import type { FindingGroup } from './ingest.js';
+import { requiredRoles } from './policy.js';
+import type { StoredVerdict } from './schema.js';
+import { suppressionTemplate, type Coverage } from './suppressions.js';
 
 /**
  * Review queue (S3.1).

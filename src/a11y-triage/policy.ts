@@ -1,4 +1,4 @@
-import type { ApproversFile, TriageConfigFile } from './config';
+import type { ApproversFile, TriageConfigFile } from './config.js';
 
 /**
  * Approval policy enforcement (S3.4).

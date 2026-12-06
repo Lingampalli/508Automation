@@ -18,10 +18,10 @@
  */
 
 import { After, AfterAll, Before, type ITestCaseHookParameter } from '@cucumber/cucumber';
-import { a11yAutoScan } from '../api';
-import { flushShardManifest, producedCount } from '../artifact';
-import { flushCoverage, localSkipCount } from '../coverage';
-import { clearScenarioContext, setScenarioContext } from '../scenarioContext';
+import { a11yAutoScan } from '../api.js';
+import { flushShardManifest, producedCount } from '../artifact.js';
+import { flushCoverage, localSkipCount } from '../coverage.js';
+import { clearScenarioContext, setScenarioContext } from '../scenarioContext.js';
 
 Before(function (scenario: ITestCaseHookParameter) {
   setScenarioContext({

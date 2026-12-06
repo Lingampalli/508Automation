@@ -1,7 +1,7 @@
 import type { Frame, Page } from '@playwright/test';
-import { contentHash } from './fingerprint';
-import { redactHtml, redactText } from './redact';
-import type { AriaSnapshot, LandmarkStep, NodeEvidence, NodeGeometry, StyleProbe } from './types';
+import { contentHash } from './fingerprint.js';
+import { redactHtml, redactText } from './redact.js';
+import type { AriaSnapshot, LandmarkStep, NodeEvidence, NodeGeometry, StyleProbe } from './types.js';
 
 /**
  * Deep evidence capture (S1.4).

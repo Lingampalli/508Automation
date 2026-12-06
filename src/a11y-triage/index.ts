@@ -1,7 +1,7 @@
-export { runTriage, type RunResult } from './engine';
-export { ingestScans, type FindingGroup, type IngestResult } from './ingest';
-export { resolveOptions, type ResolvedOptions, type CliFlags } from './config';
-export { AuditLog, verifyAuditLog, readRecords, type AuditRecord, type VerifyResult } from './auditLog';
+export { runTriage, type RunResult } from './engine.js';
+export { ingestScans, type FindingGroup, type IngestResult } from './ingest.js';
+export { resolveOptions, type ResolvedOptions, type CliFlags } from './config.js';
+export { AuditLog, verifyAuditLog, readRecords, type AuditRecord, type VerifyResult } from './auditLog.js';
 export {
   loadSuppressions,
   coverageFor,
@@ -11,13 +11,13 @@ export {
   type SuppressionRecord,
   type LoadedSuppressions,
   type Coverage,
-} from './suppressions';
-export { checkApproval, requiredRoles, rolesOf, type ApprovalCheck } from './policy';
-export { buildQueue, type QueueItem } from './queue';
-export { renderReviewPage } from './reviewPage';
-export { computeScanReport, renderScanReport, type ScanReportStats } from './scanReport';
-export { Budget, type BudgetLimits, type BudgetState } from './budget';
-export { VerdictCache, type CacheEntry, type CacheKeyInput } from './cache';
+} from './suppressions.js';
+export { checkApproval, requiredRoles, rolesOf, type ApprovalCheck } from './policy.js';
+export { buildQueue, type QueueItem } from './queue.js';
+export { renderReviewPage } from './reviewPage.js';
+export { computeScanReport, renderScanReport, type ScanReportStats } from './scanReport.js';
+export { Budget, type BudgetLimits, type BudgetState } from './budget.js';
+export { VerdictCache, type CacheEntry, type CacheKeyInput } from './cache.js';
 export {
   BedrockTransport,
   DryRunTransport,
@@ -27,8 +27,8 @@ export {
   type Transport,
   type TransportResult,
   type TransportOptions,
-} from './bedrock';
-export { loadSystemPrompt, buildUserMessage, type LoadedPrompt } from './prompt';
+} from './bedrock.js';
+export { loadSystemPrompt, buildUserMessage, type LoadedPrompt } from './prompt.js';
 export {
   ingestAxeDirectory,
   adaptAxeResults,
@@ -39,7 +39,7 @@ export {
   type AdaptOptions,
   type AdaptResult,
   type IngestAxeSummary,
-} from './fromAxe';
+} from './fromAxe.js';
 export {
   computeFingerprint,
   buildFailureKey,
@@ -51,7 +51,7 @@ export {
   sanitisePageKey,
   isVolatileIdentifier,
   type FingerprintInput,
-} from './identity';
-export { readPageCoverage, type PageCoverage, type CoveredPage } from './coverage';
-export { runEval, seedGolden, loadGolden, goldenDir, type EvalReport, type GoldenEntry } from './eval';
-export * from './schema';
+} from './identity.js';
+export { readPageCoverage, type PageCoverage, type CoveredPage } from './coverage.js';
+export { runEval, seedGolden, loadGolden, goldenDir, type EvalReport, type GoldenEntry } from './eval.js';
+export * from './schema.js';

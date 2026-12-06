@@ -1,7 +1,7 @@
 import * as path from 'path';
-import { ScanArtifactSchema, SCAN_SCHEMA_MAJOR, schemaMajorOf } from './schema';
-import type { Occurrence, ScanArtifact, Violation, ViolationNode } from './schema';
-import { listFiles, log, readJson } from './util';
+import { ScanArtifactSchema, SCAN_SCHEMA_MAJOR, schemaMajorOf } from './schema.js';
+import type { Occurrence, ScanArtifact, Violation, ViolationNode } from './schema.js';
+import { listFiles, log, readJson } from './util.js';
 
 /**
  * Scan ingest and deduplication.

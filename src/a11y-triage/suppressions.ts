@@ -1,11 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parse as parseYaml } from 'yaml';
-import type { ApproversFile, TriageConfigFile } from './config';
-import { checkApproval } from './policy';
-import type { Occurrence } from './schema';
-import type { FindingGroup } from './ingest';
-import { daysBetween, parseIsoDate, todayIso } from './util';
+import type { ApproversFile, TriageConfigFile } from './config.js';
+import { checkApproval } from './policy.js';
+import type { Occurrence } from './schema.js';
+import type { FindingGroup } from './ingest.js';
+import { daysBetween, parseIsoDate, todayIso } from './util.js';
 
 /**
  * Suppression registry (S3.2).

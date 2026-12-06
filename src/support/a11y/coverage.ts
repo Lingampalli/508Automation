@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash } from 'crypto';
-import { outputDir, shardId } from './config';
+import { outputDir, shardId } from './config.js';
 
 /**
  * Build-scoped page coverage ledger.

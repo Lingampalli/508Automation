@@ -8,8 +8,8 @@ import {
   computeFingerprint,
   contentHash,
   sanitisePageKey,
-} from './identity';
-import { listFiles, log, readJson } from './util';
+} from './identity.js';
+import { listFiles, log, readJson } from './util.js';
 
 /**
  * Adapter: raw axe-core output -> scan.v1 artifacts.

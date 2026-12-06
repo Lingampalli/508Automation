@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { listFiles, readJson } from './util';
+import { listFiles, readJson } from './util.js';
 
 /**
  * Reads the build's page coverage ledger.

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { DEFAULT_PAGE_IDENTITY, type PageIdentityConfig } from './pageIdentity';
+import { DEFAULT_PAGE_IDENTITY, type PageIdentityConfig } from './pageIdentity.js';
 
 export interface DisabledRule {
   rule: string;
@@ -57,18 +57,23 @@ export interface PiiFields {
 }
 
 function repoRoot(): string {
-  // Resolved relative to this file at runtime. Compiled output sits under dist/, so walk
-  // up until a11y/config.json is found rather than hardcoding a depth.
-  let dir = __dirname;
-  for (let i = 0; i < 8; i += 1) {
+  // Resolved WITHOUT __dirname, which does not exist in an ES module. Order:
+  //   1. A11Y_REPO_ROOT, if it names a folder that really holds a11y/config.json
+  //   2. walk up from the working directory (in Jenkins, cwd IS the workspace root)
+  //   3. cwd, so getConfig's own readJson throws naming the exact path it tried
+  const explicit = process.env.A11Y_REPO_ROOT;
+  if (explicit && fs.existsSync(path.join(explicit, 'a11y', 'config.json'))) return explicit;
+
+  let dir = process.cwd();
+  for (let i = 0; i < 10; i += 1) {
     if (fs.existsSync(path.join(dir, 'a11y', 'config.json'))) return dir;
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  // Fall back to cwd, which is the repo root under Jenkins.
   return process.cwd();
 }
+
 
 function readJson<T>(rel: string, fallback: T | null): T {
   const file = path.join(repoRoot(), rel);

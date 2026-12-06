@@ -6,8 +6,8 @@ import {
   type ConverseCommandOutput,
   type Message,
 } from '@aws-sdk/client-bedrock-runtime';
-import { ModelVerdictSchema, VERDICT_TOOL_SCHEMA, type ModelVerdict } from './schema';
-import { log, sleep } from './util';
+import { ModelVerdictSchema, VERDICT_TOOL_SCHEMA, type ModelVerdict } from './schema.js';
+import { log, sleep } from './util.js';
 
 /**
  * Bedrock Converse transport.

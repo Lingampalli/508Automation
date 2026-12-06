@@ -1,16 +1,16 @@
 import * as path from 'path';
 import type { Page } from '@playwright/test';
 import * as AxeModule from '@axe-core/playwright';
-import { getConfig, getRuleset, styleProbesFor } from './config';
-import { buildFailureKey, computeFingerprint } from './fingerprint';
-import { captureNodeEvidence } from './evidence';
-import { captureFullPage, captureNodeCrop } from './screenshot';
-import { settlePage } from './settle';
-import { redactText } from './redact';
-import { buildRunContext, sanitiseForFilename, screenshotsDir, writeScanArtifact } from './artifact';
-import { canonicalPageKey } from './pageIdentity';
-import { pkgVersion } from './pkgVersion';
-import { SCAN_SCHEMA_VERSION } from './types';
+import { getConfig, getRuleset, styleProbesFor } from './config.js';
+import { buildFailureKey, computeFingerprint } from './fingerprint.js';
+import { captureNodeEvidence } from './evidence.js';
+import { captureFullPage, captureNodeCrop } from './screenshot.js';
+import { settlePage } from './settle.js';
+import { redactText } from './redact.js';
+import { buildRunContext, sanitiseForFilename, screenshotsDir, writeScanArtifact } from './artifact.js';
+import { canonicalPageKey } from './pageIdentity.js';
+import { pkgVersion } from './pkgVersion.js';
+import { SCAN_SCHEMA_VERSION } from './types.js';
 import type {
   CheckDatum,
   Impact,
@@ -20,7 +20,7 @@ import type {
   ScanOptions,
   Violation,
   ViolationNode,
-} from './types';
+} from './types.js';
 
 /* @axe-core/playwright has shipped both a default and a named export across versions.
    Resolve defensively so a dependency bump cannot break the whole suite. */

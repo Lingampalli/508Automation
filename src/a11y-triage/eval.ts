@@ -1,10 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { BedrockTransport, DryRunTransport, type Transport } from './bedrock';
-import type { ResolvedOptions } from './config';
-import { ingestScans, type FindingGroup } from './ingest';
-import { buildUserMessage, loadSystemPrompt } from './prompt';
-import { createLimiter, listFiles, log, readJson, writeJson } from './util';
+import { BedrockTransport, DryRunTransport, type Transport } from './bedrock.js';
+import type { ResolvedOptions } from './config.js';
+import { ingestScans, type FindingGroup } from './ingest.js';
+import { buildUserMessage, loadSystemPrompt } from './prompt.js';
+import { createLimiter, listFiles, log, readJson, writeJson } from './util.js';
 
 /**
  * Golden-set evaluation harness (S2.9).

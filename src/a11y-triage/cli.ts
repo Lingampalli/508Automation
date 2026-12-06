@@ -2,15 +2,17 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
-import { verifyAuditLog } from './auditLog';
-import { resolveOptions, type CliFlags } from './config';
-import { runTriage } from './engine';
-import { runEval, seedGolden } from './eval';
-import { ingestAxeDirectory } from './fromAxe';
-import { computeScanReport, renderScanReport } from './scanReport';
-import { ingestScans } from './ingest';
-import { loadSuppressions } from './suppressions';
-import { log, setQuiet, writeJson } from './util';
+import { verifyAuditLog } from './auditLog.js';
+import { resolveOptions, type CliFlags } from './config.js';
+import { runTriage } from './engine.js';
+import { runEval, seedGolden } from './eval.js';
+import { ingestAxeDirectory } from './fromAxe.js';
+import { computeScanReport, renderScanReport } from './scanReport.js';
+import { ingestScans } from './ingest.js';
+import { loadSuppressions } from './suppressions.js';
+import { log, setQuiet, writeJson } from './util.js';
+import * as dns from 'node:dns';
+import { renderReviewPage } from './reviewPage.js';
 
 /**
  * a11y-triage CLI.
@@ -101,9 +103,6 @@ async function reportDnsPosture(endpoint: string | null, region: string): Promis
         }
       })()
     : `bedrock-runtime.${region}.amazonaws.com`;
-
-  // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
-  const dns = require('dns') as typeof import('dns');
   let addresses: string[];
   try {
     addresses = await new Promise<string[]>((resolve, reject) => {
@@ -482,9 +481,6 @@ function cmdReview(flags: CliFlags): number {
     log.error(`Need both ${summaryFile} and ${queueFile}. Run "a11y-triage run" first.`);
     return 1;
   }
-  // Lazy import to keep the render path free of engine dependencies.
-  // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
-  const { renderReviewPage } = require('./reviewPage');
   const summary = JSON.parse(fs.readFileSync(summaryFile, 'utf8'));
   const queue = JSON.parse(fs.readFileSync(queueFile, 'utf8'));
   const out = path.join(opts.outDir, 'review.html');

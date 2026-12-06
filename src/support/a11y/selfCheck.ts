@@ -1,9 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { getConfig, getPiiFields, getRuleset, hasPiiConfig, outputDir, shardId } from './config';
-import { hasPage } from './pageRef';
-import { isInstalled, pkgVersion } from './pkgVersion';
-import { getScenarioContext } from './scenarioContext';
+import { getConfig, getPiiFields, getRuleset, hasPiiConfig, outputDir, shardId } from './config.js';
+import { hasPage } from './pageRef.js';
+import { isInstalled, pkgVersion } from './pkgVersion.js';
+import { getScenarioContext } from './scenarioContext.js';
 
 /**
  * One-shot wiring diagnostic.

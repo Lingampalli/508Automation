@@ -1,4 +1,4 @@
-import { getPiiFields } from './config';
+import { getPiiFields } from './config.js';
 
 /**
  * Evidence redaction (part of S1.4 / S2.7).

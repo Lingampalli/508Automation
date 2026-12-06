@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { FindingGroup } from './ingest';
-import { sha256 } from './util';
+import type { FindingGroup } from './ingest.js';
+import { sha256 } from './util.js';
 
 /**
  * Prompt loading and user-message construction.

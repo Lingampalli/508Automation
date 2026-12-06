@@ -1,18 +1,18 @@
-export { runScan } from './scanner';
-export type { ScanMeta, ScanResultSummary } from './scanner';
-export { getPage, setPageAccessor, hasPage } from './pageRef';
-export { getConfig, getRuleset, getPiiFields, hasPiiConfig, isVisualRule, outputDir, shardId, validateRuleset } from './config';
-export { computeFingerprint, contentHash, normaliseHtml, normaliseSelector, buildFailureKey, isVolatileIdentifier } from './fingerprint';
-export { flushShardManifest, scansDir, screenshotsDir, shardsDir, buildRunContext } from './artifact';
+export { runScan } from './scanner.js';
+export type { ScanMeta, ScanResultSummary } from './scanner.js';
+export { getPage, setPageAccessor, hasPage } from './pageRef.js';
+export { getConfig, getRuleset, getPiiFields, hasPiiConfig, isVisualRule, outputDir, shardId, validateRuleset } from './config.js';
+export { computeFingerprint, contentHash, normaliseHtml, normaliseSelector, buildFailureKey, isVolatileIdentifier } from './fingerprint.js';
+export { flushShardManifest, scansDir, screenshotsDir, shardsDir, buildRunContext } from './artifact.js';
 export {
   setScenarioContext,
   getScenarioContext,
   clearScenarioContext,
   markScanned,
   hasA11yTag,
-} from './scenarioContext';
-export { scanCurrentPage, a11yAutoScan } from './api';
-export { a11ySelfCheck, type SelfCheckResult } from './selfCheck';
+} from './scenarioContext.js';
+export { scanCurrentPage, a11yAutoScan } from './api.js';
+export { a11ySelfCheck, type SelfCheckResult } from './selfCheck.js';
 export {
   canonicalPageKey,
   canonicalPagePath,
@@ -21,7 +21,7 @@ export {
   DEFAULT_PAGE_IDENTITY,
   type PageIdentityConfig,
   type CanonicalPath,
-} from './pageIdentity';
+} from './pageIdentity.js';
 export {
   claimPage,
   completeClaim,
@@ -33,5 +33,5 @@ export {
   type ClaimKey,
   type ClaimRecord,
   type ClaimOutcome,
-} from './coverage';
-export * from './types';
+} from './coverage.js';
+export * from './types.js';

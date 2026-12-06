@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { ModelVerdict, Provenance } from './schema';
-import { sha256 } from './util';
+import type { ModelVerdict, Provenance } from './schema.js';
+import { sha256 } from './util.js';
 
 /**
  * Verdict cache (S2.5).

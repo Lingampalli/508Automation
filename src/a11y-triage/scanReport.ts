@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { ResolvedOptions } from './config';
-import type { FindingGroup, IngestResult } from './ingest';
-import { escapeHtml } from './util';
+import type { ResolvedOptions } from './config.js';
+import type { FindingGroup, IngestResult } from './ingest.js';
+import { escapeHtml } from './util.js';
 
 /**
  * Pre-triage scan report.

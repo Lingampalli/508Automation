@@ -1,11 +1,11 @@
-import { getConfig } from './config';
-import { claimPage, completeClaim, flushCoverage, recordSkip, releaseClaim, type ClaimKey } from './coverage';
-import { canonicalPageKey, sanitisePageKey } from './pageIdentity';
-import { getPage, hasPage } from './pageRef';
-import { runScan } from './scanner';
-import type { ScanResultSummary } from './scanner';
-import { getScenarioContext, hasA11yTag, markScanned } from './scenarioContext';
-import type { ScanOptions } from './types';
+import { getConfig } from './config.js';
+import { claimPage, completeClaim, flushCoverage, recordSkip, releaseClaim, type ClaimKey } from './coverage.js';
+import { canonicalPageKey, sanitisePageKey } from './pageIdentity.js';
+import { getPage, hasPage } from './pageRef.js';
+import { runScan } from './scanner.js';
+import type { ScanResultSummary } from './scanner.js';
+import { getScenarioContext, hasA11yTag, markScanned } from './scenarioContext.js';
+import type { ScanOptions } from './types.js';
 
 /**
  * The convenience surface step definitions and hooks use.

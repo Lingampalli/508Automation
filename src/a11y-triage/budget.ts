@@ -1,4 +1,4 @@
-import { log } from './util';
+import { log } from './util.js';
 
 /**
  * Run budget and circuit breaker (S2.6).

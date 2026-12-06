@@ -1,6 +1,6 @@
-import type { QueueItem } from './queue';
-import type { TriageSummary } from './schema';
-import { escapeHtml } from './util';
+import type { QueueItem } from './queue.js';
+import type { TriageSummary } from './schema.js';
+import { escapeHtml } from './util.js';
 
 /**
  * Static review page (S3.1).

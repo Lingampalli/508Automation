@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import type { CheckDatum } from './types';
+import type { CheckDatum } from './types.js';
 
 /**
  * Violation identity (S1.6).

@@ -1,6 +1,6 @@
 import { Then, When } from '@cucumber/cucumber';
-import { scanCurrentPage } from '../support/a11y';
-import type { ScanResultSummary } from '../support/a11y';
+import { scanCurrentPage } from '../support/a11y/index.js';
+import type { ScanResultSummary } from '../support/a11y/index.js';
 
 /**
  * Reusable Gherkin steps for Section 508 scanning (S1.2).
