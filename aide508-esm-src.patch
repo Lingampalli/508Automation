@@ -1,0 +1,754 @@
+diff --git a/src/a11y-triage/auditLog.ts b/src/a11y-triage/auditLog.ts
+index 2c231a8..5b493ef 100644
+--- a/src/a11y-triage/auditLog.ts
++++ b/src/a11y-triage/auditLog.ts
+@@ -1,6 +1,6 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import { canonicalJson, sha256 } from './util';
++import { canonicalJson, sha256 } from './util.js';
+ 
+ /**
+  * Tamper-evident audit log (S3.3).
+diff --git a/src/a11y-triage/bedrock.ts b/src/a11y-triage/bedrock.ts
+index 12d91fd..e73d0e8 100644
+--- a/src/a11y-triage/bedrock.ts
++++ b/src/a11y-triage/bedrock.ts
+@@ -6,8 +6,8 @@ import {
+   type ConverseCommandOutput,
+   type Message,
+ } from '@aws-sdk/client-bedrock-runtime';
+-import { ModelVerdictSchema, VERDICT_TOOL_SCHEMA, type ModelVerdict } from './schema';
+-import { log, sleep } from './util';
++import { ModelVerdictSchema, VERDICT_TOOL_SCHEMA, type ModelVerdict } from './schema.js';
++import { log, sleep } from './util.js';
+ 
+ /**
+  * Bedrock Converse transport.
+diff --git a/src/a11y-triage/budget.ts b/src/a11y-triage/budget.ts
+index e423a5c..1c0b94e 100644
+--- a/src/a11y-triage/budget.ts
++++ b/src/a11y-triage/budget.ts
+@@ -1,4 +1,4 @@
+-import { log } from './util';
++import { log } from './util.js';
+ 
+ /**
+  * Run budget and circuit breaker (S2.6).
+diff --git a/src/a11y-triage/cache.ts b/src/a11y-triage/cache.ts
+index 2f84d5b..53587f1 100644
+--- a/src/a11y-triage/cache.ts
++++ b/src/a11y-triage/cache.ts
+@@ -1,7 +1,7 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import type { ModelVerdict, Provenance } from './schema';
+-import { sha256 } from './util';
++import type { ModelVerdict, Provenance } from './schema.js';
++import { sha256 } from './util.js';
+ 
+ /**
+  * Verdict cache (S2.5).
+diff --git a/src/a11y-triage/cli.ts b/src/a11y-triage/cli.ts
+index 3d4e89c..2a2a270 100644
+--- a/src/a11y-triage/cli.ts
++++ b/src/a11y-triage/cli.ts
+@@ -2,15 +2,17 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+ import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
+-import { verifyAuditLog } from './auditLog';
+-import { resolveOptions, type CliFlags } from './config';
+-import { runTriage } from './engine';
+-import { runEval, seedGolden } from './eval';
+-import { ingestAxeDirectory } from './fromAxe';
+-import { computeScanReport, renderScanReport } from './scanReport';
+-import { ingestScans } from './ingest';
+-import { loadSuppressions } from './suppressions';
+-import { log, setQuiet, writeJson } from './util';
++import { verifyAuditLog } from './auditLog.js';
++import { resolveOptions, type CliFlags } from './config.js';
++import { runTriage } from './engine.js';
++import { runEval, seedGolden } from './eval.js';
++import { ingestAxeDirectory } from './fromAxe.js';
++import { computeScanReport, renderScanReport } from './scanReport.js';
++import { ingestScans } from './ingest.js';
++import { loadSuppressions } from './suppressions.js';
++import { log, setQuiet, writeJson } from './util.js';
++import * as dns from 'node:dns';
++import { renderReviewPage } from './reviewPage.js';
+ 
+ /**
+  * a11y-triage CLI.
+@@ -101,9 +103,6 @@ async function reportDnsPosture(endpoint: string | null, region: string): Promis
+         }
+       })()
+     : `bedrock-runtime.${region}.amazonaws.com`;
+-
+-  // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+-  const dns = require('dns') as typeof import('dns');
+   let addresses: string[];
+   try {
+     addresses = await new Promise<string[]>((resolve, reject) => {
+@@ -482,9 +481,6 @@ function cmdReview(flags: CliFlags): number {
+     log.error(`Need both ${summaryFile} and ${queueFile}. Run "a11y-triage run" first.`);
+     return 1;
+   }
+-  // Lazy import to keep the render path free of engine dependencies.
+-  // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+-  const { renderReviewPage } = require('./reviewPage');
+   const summary = JSON.parse(fs.readFileSync(summaryFile, 'utf8'));
+   const queue = JSON.parse(fs.readFileSync(queueFile, 'utf8'));
+   const out = path.join(opts.outDir, 'review.html');
+diff --git a/src/a11y-triage/config.ts b/src/a11y-triage/config.ts
+index 9950b03..868a02a 100644
+--- a/src/a11y-triage/config.ts
++++ b/src/a11y-triage/config.ts
+@@ -1,6 +1,6 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import { readJson } from './util';
++import { readJson } from './util.js';
+ 
+ export interface TriageConfigFile {
+   configVersion: string;
+diff --git a/src/a11y-triage/coverage.ts b/src/a11y-triage/coverage.ts
+index 1b6f434..f437bbb 100644
+--- a/src/a11y-triage/coverage.ts
++++ b/src/a11y-triage/coverage.ts
+@@ -1,5 +1,5 @@
+ import * as path from 'path';
+-import { listFiles, readJson } from './util';
++import { listFiles, readJson } from './util.js';
+ 
+ /**
+  * Reads the build's page coverage ledger.
+diff --git a/src/a11y-triage/engine.ts b/src/a11y-triage/engine.ts
+index f5bcb52..ea683f5 100644
+--- a/src/a11y-triage/engine.ts
++++ b/src/a11y-triage/engine.ts
+@@ -1,19 +1,19 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import { AuditLog } from './auditLog';
+-import { BedrockTransport, DryRunTransport, FatalBedrockError, MAX_IMAGE_BYTES, SchemaRepairFailure, type Transport } from './bedrock';
+-import { Budget } from './budget';
+-import { VerdictCache, type CacheKeyInput } from './cache';
+-import type { ResolvedOptions } from './config';
+-import { ingestScans, type FindingGroup } from './ingest';
+-import { buildQueue, type QueueItem } from './queue';
+-import { readPageCoverage } from './coverage';
+-import { buildUserMessage, loadSystemPrompt } from './prompt';
+-import { renderReviewPage } from './reviewPage';
+-import type { EffectiveStatus, ModelVerdict, Provenance, StoredVerdict, TriageSummary } from './schema';
+-import { enforceVerdictInvariants } from './schema';
+-import { coverageFor, daysToExpiry, loadSuppressions, type Coverage } from './suppressions';
+-import { createLimiter, listFiles, log, readJson, writeJson } from './util';
++import { AuditLog } from './auditLog.js';
++import { BedrockTransport, DryRunTransport, FatalBedrockError, MAX_IMAGE_BYTES, SchemaRepairFailure, type Transport } from './bedrock.js';
++import { Budget } from './budget.js';
++import { VerdictCache, type CacheKeyInput } from './cache.js';
++import type { ResolvedOptions } from './config.js';
++import { ingestScans, type FindingGroup } from './ingest.js';
++import { buildQueue, type QueueItem } from './queue.js';
++import { readPageCoverage } from './coverage.js';
++import { buildUserMessage, loadSystemPrompt } from './prompt.js';
++import { renderReviewPage } from './reviewPage.js';
++import type { EffectiveStatus, ModelVerdict, Provenance, StoredVerdict, TriageSummary } from './schema.js';
++import { enforceVerdictInvariants } from './schema.js';
++import { coverageFor, daysToExpiry, loadSuppressions, type Coverage } from './suppressions.js';
++import { createLimiter, listFiles, log, readJson, writeJson } from './util.js';
+ 
+ const VERDICT_SCHEMA_VERSION = 'verdict.v1';
+ 
+diff --git a/src/a11y-triage/eval.ts b/src/a11y-triage/eval.ts
+index 19bb64b..45a180b 100644
+--- a/src/a11y-triage/eval.ts
++++ b/src/a11y-triage/eval.ts
+@@ -1,10 +1,10 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import { BedrockTransport, DryRunTransport, type Transport } from './bedrock';
+-import type { ResolvedOptions } from './config';
+-import { ingestScans, type FindingGroup } from './ingest';
+-import { buildUserMessage, loadSystemPrompt } from './prompt';
+-import { createLimiter, listFiles, log, readJson, writeJson } from './util';
++import { BedrockTransport, DryRunTransport, type Transport } from './bedrock.js';
++import type { ResolvedOptions } from './config.js';
++import { ingestScans, type FindingGroup } from './ingest.js';
++import { buildUserMessage, loadSystemPrompt } from './prompt.js';
++import { createLimiter, listFiles, log, readJson, writeJson } from './util.js';
+ 
+ /**
+  * Golden-set evaluation harness (S2.9).
+diff --git a/src/a11y-triage/fromAxe.ts b/src/a11y-triage/fromAxe.ts
+index 8e1f2d4..d7733d2 100644
+--- a/src/a11y-triage/fromAxe.ts
++++ b/src/a11y-triage/fromAxe.ts
+@@ -8,8 +8,8 @@ import {
+   computeFingerprint,
+   contentHash,
+   sanitisePageKey,
+-} from './identity';
+-import { listFiles, log, readJson } from './util';
++} from './identity.js';
++import { listFiles, log, readJson } from './util.js';
+ 
+ /**
+  * Adapter: raw axe-core output -> scan.v1 artifacts.
+diff --git a/src/a11y-triage/index.ts b/src/a11y-triage/index.ts
+index b50981c..80de1cf 100644
+--- a/src/a11y-triage/index.ts
++++ b/src/a11y-triage/index.ts
+@@ -1,7 +1,7 @@
+-export { runTriage, type RunResult } from './engine';
+-export { ingestScans, type FindingGroup, type IngestResult } from './ingest';
+-export { resolveOptions, type ResolvedOptions, type CliFlags } from './config';
+-export { AuditLog, verifyAuditLog, readRecords, type AuditRecord, type VerifyResult } from './auditLog';
++export { runTriage, type RunResult } from './engine.js';
++export { ingestScans, type FindingGroup, type IngestResult } from './ingest.js';
++export { resolveOptions, type ResolvedOptions, type CliFlags } from './config.js';
++export { AuditLog, verifyAuditLog, readRecords, type AuditRecord, type VerifyResult } from './auditLog.js';
+ export {
+   loadSuppressions,
+   coverageFor,
+@@ -11,13 +11,13 @@ export {
+   type SuppressionRecord,
+   type LoadedSuppressions,
+   type Coverage,
+-} from './suppressions';
+-export { checkApproval, requiredRoles, rolesOf, type ApprovalCheck } from './policy';
+-export { buildQueue, type QueueItem } from './queue';
+-export { renderReviewPage } from './reviewPage';
+-export { computeScanReport, renderScanReport, type ScanReportStats } from './scanReport';
+-export { Budget, type BudgetLimits, type BudgetState } from './budget';
+-export { VerdictCache, type CacheEntry, type CacheKeyInput } from './cache';
++} from './suppressions.js';
++export { checkApproval, requiredRoles, rolesOf, type ApprovalCheck } from './policy.js';
++export { buildQueue, type QueueItem } from './queue.js';
++export { renderReviewPage } from './reviewPage.js';
++export { computeScanReport, renderScanReport, type ScanReportStats } from './scanReport.js';
++export { Budget, type BudgetLimits, type BudgetState } from './budget.js';
++export { VerdictCache, type CacheEntry, type CacheKeyInput } from './cache.js';
+ export {
+   BedrockTransport,
+   DryRunTransport,
+@@ -27,8 +27,8 @@ export {
+   type Transport,
+   type TransportResult,
+   type TransportOptions,
+-} from './bedrock';
+-export { loadSystemPrompt, buildUserMessage, type LoadedPrompt } from './prompt';
++} from './bedrock.js';
++export { loadSystemPrompt, buildUserMessage, type LoadedPrompt } from './prompt.js';
+ export {
+   ingestAxeDirectory,
+   adaptAxeResults,
+@@ -39,7 +39,7 @@ export {
+   type AdaptOptions,
+   type AdaptResult,
+   type IngestAxeSummary,
+-} from './fromAxe';
++} from './fromAxe.js';
+ export {
+   computeFingerprint,
+   buildFailureKey,
+@@ -51,7 +51,7 @@ export {
+   sanitisePageKey,
+   isVolatileIdentifier,
+   type FingerprintInput,
+-} from './identity';
+-export { readPageCoverage, type PageCoverage, type CoveredPage } from './coverage';
+-export { runEval, seedGolden, loadGolden, goldenDir, type EvalReport, type GoldenEntry } from './eval';
+-export * from './schema';
++} from './identity.js';
++export { readPageCoverage, type PageCoverage, type CoveredPage } from './coverage.js';
++export { runEval, seedGolden, loadGolden, goldenDir, type EvalReport, type GoldenEntry } from './eval.js';
++export * from './schema.js';
+diff --git a/src/a11y-triage/ingest.ts b/src/a11y-triage/ingest.ts
+index 4c73814..a37c8b1 100644
+--- a/src/a11y-triage/ingest.ts
++++ b/src/a11y-triage/ingest.ts
+@@ -1,7 +1,7 @@
+ import * as path from 'path';
+-import { ScanArtifactSchema, SCAN_SCHEMA_MAJOR, schemaMajorOf } from './schema';
+-import type { Occurrence, ScanArtifact, Violation, ViolationNode } from './schema';
+-import { listFiles, log, readJson } from './util';
++import { ScanArtifactSchema, SCAN_SCHEMA_MAJOR, schemaMajorOf } from './schema.js';
++import type { Occurrence, ScanArtifact, Violation, ViolationNode } from './schema.js';
++import { listFiles, log, readJson } from './util.js';
+ 
+ /**
+  * Scan ingest and deduplication.
+diff --git a/src/a11y-triage/policy.ts b/src/a11y-triage/policy.ts
+index 5c9a781..ade3e47 100644
+--- a/src/a11y-triage/policy.ts
++++ b/src/a11y-triage/policy.ts
+@@ -1,4 +1,4 @@
+-import type { ApproversFile, TriageConfigFile } from './config';
++import type { ApproversFile, TriageConfigFile } from './config.js';
+ 
+ /**
+  * Approval policy enforcement (S3.4).
+diff --git a/src/a11y-triage/prompt.ts b/src/a11y-triage/prompt.ts
+index 0d40b51..6f25420 100644
+--- a/src/a11y-triage/prompt.ts
++++ b/src/a11y-triage/prompt.ts
+@@ -1,7 +1,7 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import type { FindingGroup } from './ingest';
+-import { sha256 } from './util';
++import type { FindingGroup } from './ingest.js';
++import { sha256 } from './util.js';
+ 
+ /**
+  * Prompt loading and user-message construction.
+diff --git a/src/a11y-triage/queue.ts b/src/a11y-triage/queue.ts
+index 7919384..ebf66cc 100644
+--- a/src/a11y-triage/queue.ts
++++ b/src/a11y-triage/queue.ts
+@@ -1,10 +1,10 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import type { ResolvedOptions } from './config';
+-import type { FindingGroup } from './ingest';
+-import { requiredRoles } from './policy';
+-import type { StoredVerdict } from './schema';
+-import { suppressionTemplate, type Coverage } from './suppressions';
++import type { ResolvedOptions } from './config.js';
++import type { FindingGroup } from './ingest.js';
++import { requiredRoles } from './policy.js';
++import type { StoredVerdict } from './schema.js';
++import { suppressionTemplate, type Coverage } from './suppressions.js';
+ 
+ /**
+  * Review queue (S3.1).
+diff --git a/src/a11y-triage/reviewPage.ts b/src/a11y-triage/reviewPage.ts
+index aed4ea9..55e9cb4 100644
+--- a/src/a11y-triage/reviewPage.ts
++++ b/src/a11y-triage/reviewPage.ts
+@@ -1,6 +1,6 @@
+-import type { QueueItem } from './queue';
+-import type { TriageSummary } from './schema';
+-import { escapeHtml } from './util';
++import type { QueueItem } from './queue.js';
++import type { TriageSummary } from './schema.js';
++import { escapeHtml } from './util.js';
+ 
+ /**
+  * Static review page (S3.1).
+diff --git a/src/a11y-triage/scanReport.ts b/src/a11y-triage/scanReport.ts
+index a065f7b..391cb01 100644
+--- a/src/a11y-triage/scanReport.ts
++++ b/src/a11y-triage/scanReport.ts
+@@ -1,8 +1,8 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import type { ResolvedOptions } from './config';
+-import type { FindingGroup, IngestResult } from './ingest';
+-import { escapeHtml } from './util';
++import type { ResolvedOptions } from './config.js';
++import type { FindingGroup, IngestResult } from './ingest.js';
++import { escapeHtml } from './util.js';
+ 
+ /**
+  * Pre-triage scan report.
+diff --git a/src/a11y-triage/suppressions.ts b/src/a11y-triage/suppressions.ts
+index 6fc678c..55227b2 100644
+--- a/src/a11y-triage/suppressions.ts
++++ b/src/a11y-triage/suppressions.ts
+@@ -1,11 +1,11 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+ import { parse as parseYaml } from 'yaml';
+-import type { ApproversFile, TriageConfigFile } from './config';
+-import { checkApproval } from './policy';
+-import type { Occurrence } from './schema';
+-import type { FindingGroup } from './ingest';
+-import { daysBetween, parseIsoDate, todayIso } from './util';
++import type { ApproversFile, TriageConfigFile } from './config.js';
++import { checkApproval } from './policy.js';
++import type { Occurrence } from './schema.js';
++import type { FindingGroup } from './ingest.js';
++import { daysBetween, parseIsoDate, todayIso } from './util.js';
+ 
+ /**
+  * Suppression registry (S3.2).
+diff --git a/src/stepDefinitions/a11y.steps.ts b/src/stepDefinitions/a11y.steps.ts
+index c6a36f6..c69aba3 100644
+--- a/src/stepDefinitions/a11y.steps.ts
++++ b/src/stepDefinitions/a11y.steps.ts
+@@ -1,6 +1,6 @@
+ import { Then, When } from '@cucumber/cucumber';
+-import { scanCurrentPage } from '../support/a11y';
+-import type { ScanResultSummary } from '../support/a11y';
++import { scanCurrentPage } from '../support/a11y/index.js';
++import type { ScanResultSummary } from '../support/a11y/index.js';
+ 
+ /**
+  * Reusable Gherkin steps for Section 508 scanning (S1.2).
+diff --git a/src/support/a11y/api.ts b/src/support/a11y/api.ts
+index e57778e..b1d95fa 100644
+--- a/src/support/a11y/api.ts
++++ b/src/support/a11y/api.ts
+@@ -1,11 +1,11 @@
+-import { getConfig } from './config';
+-import { claimPage, completeClaim, flushCoverage, recordSkip, releaseClaim, type ClaimKey } from './coverage';
+-import { canonicalPageKey, sanitisePageKey } from './pageIdentity';
+-import { getPage, hasPage } from './pageRef';
+-import { runScan } from './scanner';
+-import type { ScanResultSummary } from './scanner';
+-import { getScenarioContext, hasA11yTag, markScanned } from './scenarioContext';
+-import type { ScanOptions } from './types';
++import { getConfig } from './config.js';
++import { claimPage, completeClaim, flushCoverage, recordSkip, releaseClaim, type ClaimKey } from './coverage.js';
++import { canonicalPageKey, sanitisePageKey } from './pageIdentity.js';
++import { getPage, hasPage } from './pageRef.js';
++import { runScan } from './scanner.js';
++import type { ScanResultSummary } from './scanner.js';
++import { getScenarioContext, hasA11yTag, markScanned } from './scenarioContext.js';
++import type { ScanOptions } from './types.js';
+ 
+ /**
+  * The convenience surface step definitions and hooks use.
+diff --git a/src/support/a11y/artifact.ts b/src/support/a11y/artifact.ts
+index 1b83de9..056b4fe 100644
+--- a/src/support/a11y/artifact.ts
++++ b/src/support/a11y/artifact.ts
+@@ -1,7 +1,7 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import { outputDir, shardId } from './config';
+-import type { ScanArtifact, RunContext } from './types';
++import { outputDir, shardId } from './config.js';
++import type { ScanArtifact, RunContext } from './types.js';
+ 
+ /**
+  * Artifact layout on the shared EFS build folder (S1.7).
+diff --git a/src/support/a11y/config.ts b/src/support/a11y/config.ts
+index 977a47f..6bd892f 100644
+--- a/src/support/a11y/config.ts
++++ b/src/support/a11y/config.ts
+@@ -1,6 +1,6 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import { DEFAULT_PAGE_IDENTITY, type PageIdentityConfig } from './pageIdentity';
++import { DEFAULT_PAGE_IDENTITY, type PageIdentityConfig } from './pageIdentity.js';
+ 
+ export interface DisabledRule {
+   rule: string;
+@@ -57,19 +57,24 @@ export interface PiiFields {
+ }
+ 
+ function repoRoot(): string {
+-  // Resolved relative to this file at runtime. Compiled output sits under dist/, so walk
+-  // up until a11y/config.json is found rather than hardcoding a depth.
+-  let dir = __dirname;
+-  for (let i = 0; i < 8; i += 1) {
++  // Resolved WITHOUT __dirname, which does not exist in an ES module. Order:
++  //   1. A11Y_REPO_ROOT, if it names a folder that really holds a11y/config.json
++  //   2. walk up from the working directory (in Jenkins, cwd IS the workspace root)
++  //   3. cwd, so getConfig's own readJson throws naming the exact path it tried
++  const explicit = process.env.A11Y_REPO_ROOT;
++  if (explicit && fs.existsSync(path.join(explicit, 'a11y', 'config.json'))) return explicit;
++
++  let dir = process.cwd();
++  for (let i = 0; i < 10; i += 1) {
+     if (fs.existsSync(path.join(dir, 'a11y', 'config.json'))) return dir;
+     const parent = path.dirname(dir);
+     if (parent === dir) break;
+     dir = parent;
+   }
+-  // Fall back to cwd, which is the repo root under Jenkins.
+   return process.cwd();
+ }
+ 
++
+ function readJson<T>(rel: string, fallback: T | null): T {
+   const file = path.join(repoRoot(), rel);
+   try {
+diff --git a/src/support/a11y/coverage.ts b/src/support/a11y/coverage.ts
+index 8d99ebf..a61cd35 100644
+--- a/src/support/a11y/coverage.ts
++++ b/src/support/a11y/coverage.ts
+@@ -1,7 +1,7 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+ import { createHash } from 'crypto';
+-import { outputDir, shardId } from './config';
++import { outputDir, shardId } from './config.js';
+ 
+ /**
+  * Build-scoped page coverage ledger.
+diff --git a/src/support/a11y/evidence.ts b/src/support/a11y/evidence.ts
+index 4089682..7d17d7b 100644
+--- a/src/support/a11y/evidence.ts
++++ b/src/support/a11y/evidence.ts
+@@ -1,7 +1,7 @@
+ import type { Frame, Page } from '@playwright/test';
+-import { contentHash } from './fingerprint';
+-import { redactHtml, redactText } from './redact';
+-import type { AriaSnapshot, LandmarkStep, NodeEvidence, NodeGeometry, StyleProbe } from './types';
++import { contentHash } from './fingerprint.js';
++import { redactHtml, redactText } from './redact.js';
++import type { AriaSnapshot, LandmarkStep, NodeEvidence, NodeGeometry, StyleProbe } from './types.js';
+ 
+ /**
+  * Deep evidence capture (S1.4).
+diff --git a/src/support/a11y/fingerprint.ts b/src/support/a11y/fingerprint.ts
+index bc55a9f..07d89ea 100644
+--- a/src/support/a11y/fingerprint.ts
++++ b/src/support/a11y/fingerprint.ts
+@@ -1,5 +1,5 @@
+ import { createHash } from 'crypto';
+-import type { CheckDatum } from './types';
++import type { CheckDatum } from './types.js';
+ 
+ /**
+  * Violation identity (S1.6).
+diff --git a/src/support/a11y/hooks/a11yHooks.ts b/src/support/a11y/hooks/a11yHooks.ts
+index 36a4734..a26b67d 100644
+--- a/src/support/a11y/hooks/a11yHooks.ts
++++ b/src/support/a11y/hooks/a11yHooks.ts
+@@ -18,10 +18,10 @@
+  */
+ 
+ import { After, AfterAll, Before, type ITestCaseHookParameter } from '@cucumber/cucumber';
+-import { a11yAutoScan } from '../api';
+-import { flushShardManifest, producedCount } from '../artifact';
+-import { flushCoverage, localSkipCount } from '../coverage';
+-import { clearScenarioContext, setScenarioContext } from '../scenarioContext';
++import { a11yAutoScan } from '../api.js';
++import { flushShardManifest, producedCount } from '../artifact.js';
++import { flushCoverage, localSkipCount } from '../coverage.js';
++import { clearScenarioContext, setScenarioContext } from '../scenarioContext.js';
+ 
+ Before(function (scenario: ITestCaseHookParameter) {
+   setScenarioContext({
+diff --git a/src/support/a11y/index.ts b/src/support/a11y/index.ts
+index 5c613d6..a353d49 100644
+--- a/src/support/a11y/index.ts
++++ b/src/support/a11y/index.ts
+@@ -1,18 +1,18 @@
+-export { runScan } from './scanner';
+-export type { ScanMeta, ScanResultSummary } from './scanner';
+-export { getPage, setPageAccessor, hasPage } from './pageRef';
+-export { getConfig, getRuleset, getPiiFields, hasPiiConfig, isVisualRule, outputDir, shardId, validateRuleset } from './config';
+-export { computeFingerprint, contentHash, normaliseHtml, normaliseSelector, buildFailureKey, isVolatileIdentifier } from './fingerprint';
+-export { flushShardManifest, scansDir, screenshotsDir, shardsDir, buildRunContext } from './artifact';
++export { runScan } from './scanner.js';
++export type { ScanMeta, ScanResultSummary } from './scanner.js';
++export { getPage, setPageAccessor, hasPage } from './pageRef.js';
++export { getConfig, getRuleset, getPiiFields, hasPiiConfig, isVisualRule, outputDir, shardId, validateRuleset } from './config.js';
++export { computeFingerprint, contentHash, normaliseHtml, normaliseSelector, buildFailureKey, isVolatileIdentifier } from './fingerprint.js';
++export { flushShardManifest, scansDir, screenshotsDir, shardsDir, buildRunContext } from './artifact.js';
+ export {
+   setScenarioContext,
+   getScenarioContext,
+   clearScenarioContext,
+   markScanned,
+   hasA11yTag,
+-} from './scenarioContext';
+-export { scanCurrentPage, a11yAutoScan } from './api';
+-export { a11ySelfCheck, type SelfCheckResult } from './selfCheck';
++} from './scenarioContext.js';
++export { scanCurrentPage, a11yAutoScan } from './api.js';
++export { a11ySelfCheck, type SelfCheckResult } from './selfCheck.js';
+ export {
+   canonicalPageKey,
+   canonicalPagePath,
+@@ -21,7 +21,7 @@ export {
+   DEFAULT_PAGE_IDENTITY,
+   type PageIdentityConfig,
+   type CanonicalPath,
+-} from './pageIdentity';
++} from './pageIdentity.js';
+ export {
+   claimPage,
+   completeClaim,
+@@ -33,5 +33,5 @@ export {
+   type ClaimKey,
+   type ClaimRecord,
+   type ClaimOutcome,
+-} from './coverage';
+-export * from './types';
++} from './coverage.js';
++export * from './types.js';
+diff --git a/src/support/a11y/pkgVersion.ts b/src/support/a11y/pkgVersion.ts
+index 51e46a8..5f6d525 100644
+--- a/src/support/a11y/pkgVersion.ts
++++ b/src/support/a11y/pkgVersion.ts
+@@ -2,50 +2,41 @@ import * as fs from 'fs';
+ import * as path from 'path';
+ 
+ /**
+- * Resolves an installed package's version.
++ * Resolves an installed package's version WITHOUT require().
+  *
+- * The obvious `require('<pkg>/package.json').version` fails on any package whose
+- * package.json declares an `exports` map that does not expose it - which includes
+- * @axe-core/playwright. That failure is silent and produces `"unknown"` in the tooling
+- * block of every scan artifact, which is a provenance gap: an auditor cannot tell which
+- * version of the scanner produced the evidence.
++ * Two constraints met at once. `require` and `require.resolve` do not exist in an ES
++ * module, so the previous implementation broke under "type": "module". And
++ * `require('<pkg>/package.json')` fails anyway on any package whose exports map does not
++ * expose it - @axe-core/playwright is one - which silently wrote "unknown" into the
++ * tooling block of every scan artifact.
+  *
+- * So: try the direct require, then fall back to resolving the module and walking up for
+- * the nearest named package.json.
++ * Reading node_modules/<name>/package.json off disk answers both: no require, and the
++ * exports map is irrelevant because we never ask the resolver.
+  */
+-export function pkgVersion(name: string): string {
+-  try {
+-    // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+-    const direct = require(`${name}/package.json`) as { version?: string };
+-    if (direct?.version) return direct.version;
+-  } catch {
+-    /* ERR_PACKAGE_PATH_NOT_EXPORTED, or not installed */
++function findPackageJson(name: string): string | null {
++  const segments = name.split('/');
++  let dir = process.cwd();
++  for (let i = 0; i < 12; i += 1) {
++    const candidate = path.join(dir, 'node_modules', ...segments, 'package.json');
++    if (fs.existsSync(candidate)) return candidate;
++    const parent = path.dirname(dir);
++    if (parent === dir) break;
++    dir = parent;
+   }
++  return null;
++}
+ 
++export function pkgVersion(name: string): string {
++  const file = findPackageJson(name);
++  if (!file) return 'unknown';
+   try {
+-    let dir = path.dirname(require.resolve(name));
+-    for (let i = 0; i < 8; i += 1) {
+-      const candidate = path.join(dir, 'package.json');
+-      if (fs.existsSync(candidate)) {
+-        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as { name?: string; version?: string };
+-        if (parsed.name && parsed.version) return parsed.version;
+-      }
+-      const parent = path.dirname(dir);
+-      if (parent === dir) break;
+-      dir = parent;
+-    }
++    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { version?: string };
++    return parsed.version ?? 'unknown';
+   } catch {
+-    /* not resolvable at all */
++    return 'unknown';
+   }
+-
+-  return 'unknown';
+ }
+ 
+ export function isInstalled(name: string): boolean {
+-  try {
+-    require.resolve(name);
+-    return true;
+-  } catch {
+-    return false;
+-  }
++  return findPackageJson(name) !== null;
+ }
+diff --git a/src/support/a11y/redact.ts b/src/support/a11y/redact.ts
+index 0bf8f5e..f2c0146 100644
+--- a/src/support/a11y/redact.ts
++++ b/src/support/a11y/redact.ts
+@@ -1,4 +1,4 @@
+-import { getPiiFields } from './config';
++import { getPiiFields } from './config.js';
+ 
+ /**
+  * Evidence redaction (part of S1.4 / S2.7).
+diff --git a/src/support/a11y/scanner.ts b/src/support/a11y/scanner.ts
+index ada0bb6..77d76be 100644
+--- a/src/support/a11y/scanner.ts
++++ b/src/support/a11y/scanner.ts
+@@ -1,16 +1,16 @@
+ import * as path from 'path';
+ import type { Page } from '@playwright/test';
+ import * as AxeModule from '@axe-core/playwright';
+-import { getConfig, getRuleset, styleProbesFor } from './config';
+-import { buildFailureKey, computeFingerprint } from './fingerprint';
+-import { captureNodeEvidence } from './evidence';
+-import { captureFullPage, captureNodeCrop } from './screenshot';
+-import { settlePage } from './settle';
+-import { redactText } from './redact';
+-import { buildRunContext, sanitiseForFilename, screenshotsDir, writeScanArtifact } from './artifact';
+-import { canonicalPageKey } from './pageIdentity';
+-import { pkgVersion } from './pkgVersion';
+-import { SCAN_SCHEMA_VERSION } from './types';
++import { getConfig, getRuleset, styleProbesFor } from './config.js';
++import { buildFailureKey, computeFingerprint } from './fingerprint.js';
++import { captureNodeEvidence } from './evidence.js';
++import { captureFullPage, captureNodeCrop } from './screenshot.js';
++import { settlePage } from './settle.js';
++import { redactText } from './redact.js';
++import { buildRunContext, sanitiseForFilename, screenshotsDir, writeScanArtifact } from './artifact.js';
++import { canonicalPageKey } from './pageIdentity.js';
++import { pkgVersion } from './pkgVersion.js';
++import { SCAN_SCHEMA_VERSION } from './types.js';
+ import type {
+   CheckDatum,
+   Impact,
+@@ -20,7 +20,7 @@ import type {
+   ScanOptions,
+   Violation,
+   ViolationNode,
+-} from './types';
++} from './types.js';
+ 
+ /* @axe-core/playwright has shipped both a default and a named export across versions.
+    Resolve defensively so a dependency bump cannot break the whole suite. */
+diff --git a/src/support/a11y/screenshot.ts b/src/support/a11y/screenshot.ts
+index 4e7d04c..8fd8c97 100644
+--- a/src/support/a11y/screenshot.ts
++++ b/src/support/a11y/screenshot.ts
+@@ -1,8 +1,8 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+ import type { Page } from '@playwright/test';
+-import { getConfig } from './config';
+-import type { NodeGeometry } from './types';
++import { getConfig } from './config.js';
++import type { NodeGeometry } from './types.js';
+ 
+ /**
+  * Deterministic, annotated screenshots (S1.5).
+diff --git a/src/support/a11y/selfCheck.ts b/src/support/a11y/selfCheck.ts
+index f5490cd..225a247 100644
+--- a/src/support/a11y/selfCheck.ts
++++ b/src/support/a11y/selfCheck.ts
+@@ -1,9 +1,9 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import { getConfig, getPiiFields, getRuleset, hasPiiConfig, outputDir, shardId } from './config';
+-import { hasPage } from './pageRef';
+-import { isInstalled, pkgVersion } from './pkgVersion';
+-import { getScenarioContext } from './scenarioContext';
++import { getConfig, getPiiFields, getRuleset, hasPiiConfig, outputDir, shardId } from './config.js';
++import { hasPage } from './pageRef.js';
++import { isInstalled, pkgVersion } from './pkgVersion.js';
++import { getScenarioContext } from './scenarioContext.js';
+ 
+ /**
+  * One-shot wiring diagnostic.
+diff --git a/src/support/a11y/settle.ts b/src/support/a11y/settle.ts
+index 0510dd1..eab9b8e 100644
+--- a/src/support/a11y/settle.ts
++++ b/src/support/a11y/settle.ts
+@@ -1,6 +1,6 @@
+ import type { Page } from '@playwright/test';
+-import { getConfig } from './config';
+-import type { SettleReport } from './types';
++import { getConfig } from './config.js';
++import type { SettleReport } from './types.js';
+ 
+ const DISABLE_ANIMATION_CSS = `
+ *, *::before, *::after {
