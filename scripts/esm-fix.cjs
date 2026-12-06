@@ -25,23 +25,56 @@ const fs = require('fs');
 const path = require('path');
 
 const WRITE = process.argv.includes('--write');
+const RENAME_TESTS = process.argv.includes('--rename-tests');
 const ROOT = process.cwd();
-const SRC = path.join(ROOT, 'src');
 
-if (!fs.existsSync(SRC)) {
-  console.error(`No src/ directory under ${ROOT}. Run this from your project root.`);
+/*
+ * Scope is explicit, because this script is meant to be run inside a host framework too.
+ *
+ * Given no arguments it touches only the AIDE-508 directories. It must never rewrite a
+ * framework's own step definitions, hooks, world or page objects just because they sit under
+ * src/ - those are not ours to migrate, and a surprise diff across someone's whole suite is
+ * how a useful codemod gets distrusted. Pass directories explicitly if the files were copied
+ * somewhere other than the defaults.
+ */
+const DEFAULT_TARGETS = [
+  path.join('src', 'support', 'a11y'),
+  path.join('src', 'a11y-triage'),
+];
+
+const requested = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const TARGETS = (requested.length ? requested : DEFAULT_TARGETS)
+  .map((p) => path.resolve(ROOT, p))
+  .filter((p) => {
+    if (fs.existsSync(p)) return true;
+    if (requested.length) console.error(`  skipped (not found): ${path.relative(ROOT, p)}`);
+    return false;
+  });
+
+if (!TARGETS.length) {
+  console.error(`Found none of the AIDE-508 source directories under ${ROOT}.`);
+  console.error('Pass the directories explicitly, e.g.:');
+  console.error('  node esm-fix.cjs src/support/a11y src/a11y-triage --write');
   process.exit(1);
 }
 
 const changes = [];
+const allFiles = [];
 let importsFixed = 0;
 
 function walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full);
-    else if (entry.name.endsWith('.ts')) fixImports(full);
+    else if (entry.name.endsWith('.ts')) allFiles.push(full);
   }
+}
+
+/* Locate one of our own files among the scanned set, by path suffix, so a host framework that
+ * placed them under a different parent still gets the structural fixes. */
+function findFile(...suffix) {
+  const tail = path.join(...suffix);
+  return allFiles.find((f) => f.endsWith(tail)) || null;
 }
 
 /* ---- 1. relative import specifiers ---- */
@@ -77,8 +110,8 @@ function fixImports(file) {
 
 /* ---- 2. __dirname in config.ts ---- */
 function fixRepoRoot() {
-  const file = path.join(SRC, 'support', 'a11y', 'config.ts');
-  if (!fs.existsSync(file)) return;
+  const file = findFile('support', 'a11y', 'config.ts');
+  if (!file) return;
   const s = fs.readFileSync(file, 'utf8');
   // Detect by a sentinel from the replacement, not by the string "__dirname", which also
   // appears in the replacement's own comment and would make this non-idempotent.
@@ -160,8 +193,8 @@ export function isInstalled(name: string): boolean {
 `;
 
 function fixPkgVersion() {
-  const file = path.join(SRC, 'support', 'a11y', 'pkgVersion.ts');
-  if (!fs.existsSync(file)) return;
+  const file = findFile('support', 'a11y', 'pkgVersion.ts');
+  if (!file) return;
   const s = fs.readFileSync(file, 'utf8');
   // Same reasoning: the replacement's doc comment mentions require(), so match on a
   // sentinel from the new code instead.
@@ -201,8 +234,8 @@ function addImport(s, importLine, alreadyThere) {
 }
 
 function fixCli() {
-  const file = path.join(SRC, 'a11y-triage', 'cli.ts');
-  if (!fs.existsSync(file)) return;
+  const file = findFile('a11y-triage', 'cli.ts');
+  if (!file) return;
   let s = fs.readFileSync(file, 'utf8');
   const before = s;
 
@@ -241,6 +274,7 @@ function fixCli() {
 
 /* ---- 5. the .js test harness becomes .cjs ---- */
 function renameTests() {
+  if (!RENAME_TESTS) return;
   const dir = path.join(ROOT, 'test');
   if (!fs.existsSync(dir)) return;
   for (const name of fs.readdirSync(dir)) {
@@ -252,7 +286,8 @@ function renameTests() {
   }
 }
 
-walk(SRC);
+for (const t of TARGETS) walk(t);
+for (const f of allFiles) fixImports(f);
 fixRepoRoot();
 fixPkgVersion();
 fixCli();
@@ -263,6 +298,7 @@ if (!changes.length) {
   process.exit(0);
 }
 
+console.log(`Scope: ${TARGETS.map((t) => path.relative(ROOT, t) || '.').join(', ')}`);
 console.log(`${WRITE ? 'Applied' : 'Would apply'} ${changes.length} change(s):\n`);
 for (const c of changes) console.log(`  ${c.file}\n      ${c.what}`);
 console.log(`\n  relative import specifiers: ${importsFixed}`);
@@ -271,5 +307,5 @@ if (!WRITE) {
   console.log('\nNothing was written. Re-run with --write to apply.');
 } else {
   console.log('\nNow rebuild:  npm run build');
-  console.log('If you renamed test files, update the "test" scripts in package.json to match.');
+  if (RENAME_TESTS) console.log('Update the "test" scripts in package.json to the .cjs names.');
 }
