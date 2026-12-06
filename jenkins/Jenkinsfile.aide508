@@ -1,32 +1,24 @@
-// AIDE-508 - one pipeline script for BOTH the parent job and the child jobs.
+// AIDE-508 - the child job pipeline, end to end.
 //
-// Replaces jenkins/parent-stage.groovy and jenkins/child-stage.groovy. Point both Jenkins
-// jobs at this same file; it decides which half to run from the job it is running as, so
-// there is one file to review and one place where the EFS layout is written down.
+// This is the only pipeline script AIDE-508 needs. It takes its parameters, runs the
+// cucumber tag(s) in your docker image, triages the resulting scan artifacts once the
+// container has exited, and emails the cucumber report and the triage review together.
 //
-// Division of labour, unchanged from the two-file version:
-//   CHILD  - runs cucumber for one tag inside your docker image and writes RAW scan
-//            artifacts to the parent build's folder on EFS. No Bedrock, no triage.
-//   PARENT - validates config once, fans out the children, then triages the pooled
-//            artifacts once and publishes the review page.
-//
-// Triaging in the parent is what makes the model spend sane: the same component failing on
-// eight pages is one fingerprint, so it is one model call and one review queue entry
-// instead of eight of each, with one audit chain per build.
+// It contains no parent-job logic. The parent propagates parameters and nothing else; EFS
+// is shared, so neither job has to reach into the other.
 
 // ---------------------------------------------------------------------------------------
 // Configuration - the only block you should need to edit.
 // ---------------------------------------------------------------------------------------
-EFS_JOBS       = '/jenkins-efs/aws-backup-restore_2024-12-04T20-26-55-476763583Z/jenkins/jobs'
-PARENT_JOB     = 'epsi-portal-playwright-automation-pipelin'
-CHILD_JOB      = 'epsi-portal-playwright-child'
+EFS_JOBS   = '/jenkins-efs/aws-backup-restore_2024-12-04T20-26-55-476763583Z/jenkins/jobs'
+PARENT_JOB = 'epsi-portal-playwright-automation-pipelin'
 
 // The verdict cache MUST live outside any build folder, or build rotation deletes it and
-// every run pays the model again for findings that have not changed.
-A11Y_CACHE     = '/jenkins-efs/a11y-cache'
+// every run pays Bedrock again for findings that have not changed. It is keyed by finding
+// fingerprint, so it is also what keeps cost flat when several tags hit the same defect.
+A11Y_CACHE = '/jenkins-efs/a11y-cache'
 
-SMOKE_TAGS      = ['@smoke']
-REGRESSION_TAGS = ['@login', '@search', '@profile', '@admin']
+IMAGE      = 'epsi-playwright'
 
 pipeline {
   agent any
@@ -37,320 +29,272 @@ pipeline {
   }
 
   // -------------------------------------------------------------------------------------
-  // The union of both jobs' parameters. A job only ever supplies the ones for its role;
-  // the rest stay at their defaults and are ignored.
+  // Everything here is supplied by the parent job. Defaults exist so the job can also be
+  // run by hand for one tag.
   //
-  // NOTE on first run: parameters declared in a pipeline script are only registered with
-  // the job AFTER that job has run once. So the first build of the child job following this
-  // change may not receive PARENT_BUILD_DIR. The role resolution below tolerates that by
-  // falling back to the build number, and then to an explicit env var.
+  // NOTE: parameters declared in a pipeline script only register with the job AFTER it has
+  // run once. The first build following this change may arrive with them empty, which is
+  // why 'Resolve paths' below validates rather than assuming.
   // -------------------------------------------------------------------------------------
   parameters {
-    choice(name: 'ROLE', choices: ['AUTO', 'PARENT', 'CHILD'],
-           description: 'AUTO decides from the job name. Override only for debugging.')
-
-    // Parent-side
-    choice(name: 'ENVIRONMENT',     choices: ['dev', 'test', 'stage', 'prod'], description: 'Target environment')
-    choice(name: 'REGRESSION_TYPE', choices: ['smoke', 'regression'],          description: 'Which tag set to fan out')
-
-    // Child-side - supplied by the parent's build step, not by a human
-    string(name: 'PARENT_BUILD_NUMBER', defaultValue: '', description: 'Parent build number (set by the parent job)')
-    string(name: 'PARENT_BUILD_DIR',    defaultValue: '', description: 'Absolute parent build directory on EFS (set by the parent job)')
-    string(name: 'CUCUMBER_TAG',        defaultValue: '', description: 'The single tag this child executes, e.g. @login')
-    string(name: 'TEST_ENV',            defaultValue: '', description: 'Environment, passed down from the parent')
+    string(name: 'PARENT_BUILD_NUMBER', defaultValue: '',
+           description: 'Parent build number. Artifacts land under this build folder on EFS. Falls back to this job own build number.')
+    string(name: 'CUCUMBER_TAGS',       defaultValue: '',
+           description: 'Tag expression for this run. One tag (@login) or several (@login or @search).')
+    choice(name: 'ENVIRONMENT',         choices: ['dev', 'test', 'stage', 'prod'],
+           description: 'Target environment')
+    choice(name: 'REGRESSION_TYPE',     choices: ['smoke', 'regression'],
+           description: 'Decides which scenarios are scan candidates')
+    string(name: 'EMAIL_TO',            defaultValue: '',
+           description: 'Comma-separated recipients for the results mail')
+    booleanParam(name: 'A11Y_DRY_RUN',  defaultValue: false,
+           description: 'Triage without calling Bedrock. Useful for pipeline changes.')
   }
 
   environment {
-    // Role-independent only. Everything that depends on the role is computed in the first
-    // stage, because a declarative environment block is evaluated before any step runs and
-    // cannot see values we are about to derive.
     AWS_REGION     = 'us-east-1'
     A11Y_CACHE_DIR = "${A11Y_CACHE}"
 
     // Deliberately NOT defaulted in code: the model identity is recorded in every verdict
-    // and in the evidence pack, so it has to be a conscious choice someone signs off. Set
-    // this to your model id or, preferably, a cross-region inference profile ARN.
+    // and in the evidence pack, so it has to be a conscious choice someone signs off. Use
+    // a cross-region inference profile ARN in preference to a bare model id.
     A11Y_BEDROCK_MODEL_ID = ''   // <-- set me
 
-    // A11Y_BEDROCK_ENDPOINT is deliberately NOT set.
-    //
-    // If your bedrock-runtime VPC interface endpoint has "Private DNS names enabled" - the
-    // default when you create one in the console - then bedrock-runtime.<region>.amazonaws.com
-    // already resolves to the endpoint's private IPs inside the VPC and the SDK reaches it
-    // with no configuration. Setting this to the PUBLIC hostname is a no-op that merely
-    // looks like it is doing something.
-    //
-    // Set it only when private DNS is disabled, and then to the endpoint-specific name:
-    //   A11Y_BEDROCK_ENDPOINT = 'https://vpce-0abc-xyz.bedrock-runtime.us-east-1.vpce.amazonaws.com'
-    //
-    // `a11y-triage preflight` resolves the hostname and tells you which case you are in.
+    // A11Y_BEDROCK_ENDPOINT is deliberately unset. With "Private DNS names enabled" on your
+    // bedrock-runtime VPC interface endpoint - the console default - the public hostname
+    // already resolves to the endpoint's private IPs inside the VPC and the SDK needs no
+    // configuration. Setting this to the public hostname is a no-op that looks like a fix.
+    // Set it only if private DNS is off, and then to the endpoint-specific vpce name.
+    // `a11y-triage preflight` tells you which case you are in.
   }
 
   stages {
 
     // -----------------------------------------------------------------------------------
-    // Resolve the role and every derived path exactly once, then stash them in env so both
-    // halves below and every sh step can use them.
+    // Resolve every path once. A11Y_OUT_DIR is this run's own folder under the shared
+    // build directory, which is what makes the triage below self-contained: verdicts,
+    // the audit chain and review.html are written by exactly one process.
     // -----------------------------------------------------------------------------------
-    stage('Resolve role') {
+    stage('Resolve paths') {
       steps {
         script {
-          // A child is anything the parent handed a build number or directory to. The job
-          // name is the fallback so that a child triggered by hand still behaves as a child
-          // rather than starting a second fan-out. JOB_NAME can carry a folder prefix, so
-          // match on the tail.
-          def looksLikeChild = (params.PARENT_BUILD_NUMBER?.trim() || params.PARENT_BUILD_DIR?.trim()) as boolean
-          def namedChild     = env.JOB_NAME?.tokenize('/')?.last() == CHILD_JOB
-
-          env.AIDE_ROLE = params.ROLE != 'AUTO' ? params.ROLE
-                        : (looksLikeChild || namedChild) ? 'CHILD' : 'PARENT'
-
-          if (env.AIDE_ROLE == 'PARENT' && looksLikeChild) {
-            // Refuse rather than fan out recursively: a build that was given a parent's id
-            // is downstream of something, and a second fan-out would multiply the suite.
-            error 'ROLE=PARENT but a parent build id was supplied. Refusing to fan out from a downstream build.'
+          if (!params.CUCUMBER_TAGS?.trim()) {
+            error 'CUCUMBER_TAGS is empty. The parent job must propagate a tag expression.'
           }
 
-          if (env.AIDE_ROLE == 'CHILD') {
-            // Prefer the absolute directory the parent resolved. Reconstructing it from the
-            // build number duplicates the EFS layout in two scripts, which is how the two
-            // drift apart.
-            env.PARENT_BUILD_DIR  = params.PARENT_BUILD_DIR?.trim()
-                                 ?: "${EFS_JOBS}/${PARENT_JOB}/builds/${params.PARENT_BUILD_NUMBER}"
-            env.A11Y_BUILD_NUMBER = params.PARENT_BUILD_NUMBER
-            env.A11Y_SHARD_ID     = params.CUCUMBER_TAG
-            env.TEST_ENV          = params.TEST_ENV
+          def buildNo = params.PARENT_BUILD_NUMBER?.trim() ?: env.BUILD_NUMBER
+          // A tag expression is not a safe directory name: '@login or @search' would create
+          // nested paths and spaces. Flatten it to something predictable.
+          def slug = params.CUCUMBER_TAGS.replaceAll(/[^A-Za-z0-9]+/, '-')
+                                         .replaceAll(/^-|-$/, '')
+                                         .toLowerCase()
+                                         .take(40)
 
-            if (!params.CUCUMBER_TAG?.trim()) {
-              error 'CHILD role with no CUCUMBER_TAG. The parent must pass exactly one tag per child.'
-            }
-          } else {
-            env.PARENT_BUILD_DIR  = "${EFS_JOBS}/${PARENT_JOB}/builds/${env.BUILD_NUMBER}"
-            env.A11Y_BUILD_NUMBER = env.BUILD_NUMBER
-            env.TEST_ENV          = params.ENVIRONMENT
-          }
+          env.BUILD_DIR     = "${EFS_JOBS}/${PARENT_JOB}/builds/${buildNo}"
+          env.A11Y_OUT_DIR  = "${env.BUILD_DIR}/a11y/${slug}"
+          env.CUKE_REPORT_DIR = "${env.BUILD_DIR}/cucumber-html-reports"
 
-          // Sibling of cucumber-html-reports inside the same build folder, for both roles.
-          env.A11Y_OUT_DIR = "${env.PARENT_BUILD_DIR}/a11y"
+          env.A11Y_BUILD_NUMBER = buildNo
+          env.A11Y_SHARD_ID     = slug
+          env.TEST_ENV          = params.ENVIRONMENT
 
-          echo "AIDE-508 role=${env.AIDE_ROLE}  build=${env.A11Y_BUILD_NUMBER}  out=${env.A11Y_OUT_DIR}"
+          // WHICH scenarios are scan candidates. A regression run wants every scenario to
+          // be a candidate, because coverage is page-shaped rather than scenario-shaped.
+          env.A11Y_MODE = params.REGRESSION_TYPE == 'regression' ? 'all' : 'tagged'
+
+          env.IMAGE_TAG = "${IMAGE}:${env.BUILD_NUMBER}"
+
+          echo "tags=${params.CUCUMBER_TAGS}  env=${params.ENVIRONMENT}  mode=${env.A11Y_MODE}"
+          echo "a11y out = ${env.A11Y_OUT_DIR}"
         }
       }
     }
 
-    // ===================================================================================
-    // PARENT
-    // ===================================================================================
-    stage('Parent') {
-      when { expression { env.AIDE_ROLE == 'PARENT' } }
-      stages {
-
-        stage('Build') {
-          // If your pipeline already runs npm ci and tsc, drop this stage - the triage CLI
-          // compiles into the same dist/ as the rest of the framework.
-          steps {
-            sh '''
-              set -eu
-              npm ci --no-audit --no-fund
-              npm run build
-            '''
-          }
-        }
-
-        stage('Validate accessibility config') {
-          // Once, before any node is spun up: the ruleset is identical for every child, so
-          // validating it N times in parallel is wasted work. Fails fast if someone
-          // disabled an axe rule without a reason and an approver, or wrote an
-          // unapprovable suppression.
-          steps {
-            sh '''
-              set -eu
-              node dist/a11y-triage/cli.js validate-ruleset      --repo-root "$WORKSPACE"
-              node dist/a11y-triage/cli.js validate-suppressions --repo-root "$WORKSPACE"
-            '''
-          }
-        }
-
-        stage('Bedrock preflight') {
-          // Prove Bedrock is reachable BEFORE the suite runs, so a permissions problem
-          // surfaces in thirty seconds rather than after a forty-minute regression.
-          steps {
-            sh 'node dist/a11y-triage/cli.js preflight --repo-root "$WORKSPACE"'
-          }
-        }
-
-        stage('Run child jobs') {
-          steps {
-            script {
-              def tags = params.REGRESSION_TYPE == 'smoke' ? SMOKE_TAGS : REGRESSION_TAGS
-              env.A11Y_EXPECTED_SHARDS = "${tags.size()}"
-
-              def branches = [:]
-              tags.each { tag ->
-                branches["a11y-${tag}"] = {
-                  build job: CHILD_JOB,
-                        // wait:true is required: the triage stage below aggregates what the
-                        // children wrote. With wait:false the parent would triage an empty
-                        // directory and report a clean build.
-                        wait: true,
-                        // One red shard must not cost us the other shards' artifacts.
-                        propagate: false,
-                        parameters: [
-                          string(name: 'PARENT_BUILD_NUMBER', value: env.BUILD_NUMBER),
-                          string(name: 'PARENT_BUILD_DIR',    value: env.PARENT_BUILD_DIR),
-                          string(name: 'CUCUMBER_TAG',        value: tag),
-                          string(name: 'TEST_ENV',            value: params.ENVIRONMENT),
-                          string(name: 'REGRESSION_TYPE',     value: params.REGRESSION_TYPE)
-                        ]
-                }
-              }
-              parallel branches
-            }
-          }
-        }
-
-        stage('Accessibility triage') {
-          // Separate from the scan so it can be re-run against stored artifacts without
-          // re-driving a single browser.
-          steps {
-            sh '''
-              set -eu
-              node dist/a11y-triage/cli.js run \
-                --repo-root "$WORKSPACE" \
-                --out "$A11Y_OUT_DIR" \
-                --cache "$A11Y_CACHE_DIR" \
-                --expected-shards "$A11Y_EXPECTED_SHARDS"
-            '''
-          }
-        }
-
-        stage('Verify audit chain') {
-          // A broken chain means the log was edited after it was written. That is a finding
-          // in its own right and should never be shrugged off.
-          steps {
-            sh 'node dist/a11y-triage/cli.js verify-audit --repo-root "$WORKSPACE" --out "$A11Y_OUT_DIR"'
-          }
-        }
-
-        stage('Publish accessibility review') {
-          steps {
-            // review.html is self-contained and needs no JavaScript, so the HTML Publisher
-            // plugin's CSP restrictions do not break it.
-            publishHTML(target: [
-              reportDir            : "${env.A11Y_OUT_DIR}",
-              reportFiles          : 'review.html',
-              reportName           : 'AIDE-508 Accessibility Review',
-              keepAll              : true,
-              alwaysLinkToLastBuild: true,
-              allowMissing         : true
-            ])
-
-            script {
-              def s = readJSON file: "${env.A11Y_OUT_DIR}/triage-summary.json"
-              def open = s.bySeverityOpen.collect { k, v -> "${v} ${k}" }.join(', ') ?: 'none'
-              def cov = s.pageCoverage?.enabled
-                ? "${s.pageCoverage.pagesCovered} page(s) covered, ${s.pageCoverage.repeatVisitsSkipped} repeat visit(s) deduped"
-                : 'page dedupe off'
-
-              currentBuild.description = (currentBuild.description ?: '') +
-                "\nA11Y: ${s.uniqueFindings} finding(s), open: ${open}, review queue: ${s.reviewQueueSize}" +
-                "\nCoverage: ${cov}" +
-                "\nGate preview: ${s.gatePreview.wouldFail ? 'WOULD FAIL - ' + s.gatePreview.reasons.join('; ') : 'would pass'}"
-
-              // Phase 3 reports and does not block. Phase 5 replaces this with a real gate
-              // by adding --fail-on-gate above and letting a non-zero exit fail the stage.
-              if (s.gatePreview.wouldFail) {
-                echo "Accessibility gate preview would FAIL once Phase 5 lands: ${s.gatePreview.reasons.join('; ')}"
-              }
-              if (s.pageCoverage?.pagesClaimedButNotScanned > 0) {
-                // A page was claimed by a worker that then died, so this build has NO
-                // evidence for it. Surface it rather than letting a clean report imply
-                // coverage we do not have.
-                unstable "${s.pageCoverage.pagesClaimedButNotScanned} page state(s) have no accessibility evidence in this build; see page-coverage.json"
-              }
-              if (s.suppressions.invalid > 0) {
-                error "${s.suppressions.invalid} suppression(s) in a11y/suppressions.yaml are invalid and had no effect."
-              }
-            }
-          }
-        }
+    stage('Prepare EFS folders') {
+      // Created from the agent, before the container starts, so an EFS permission problem
+      // fails here rather than letting the container quietly write to its own filesystem.
+      steps {
+        sh '''
+          set -eu
+          mkdir -p "$A11Y_OUT_DIR/scans" "$A11Y_OUT_DIR/screenshots" "$A11Y_OUT_DIR/shards" \
+                   "$A11Y_OUT_DIR/coverage/claims" "$A11Y_OUT_DIR/coverage/skips" \
+                   "$A11Y_CACHE_DIR"
+          test -w "$A11Y_OUT_DIR/scans" || { echo "not writable: $A11Y_OUT_DIR"; exit 1; }
+        '''
       }
     }
 
-    // ===================================================================================
-    // CHILD
-    // ===================================================================================
-    stage('Child') {
-      when { expression { env.AIDE_ROLE == 'CHILD' } }
-      stages {
+    stage('Build image') {
+      steps {
+        sh 'docker build -t "$IMAGE_TAG" .'
+      }
+    }
 
-        stage('Prepare EFS artifact folders') {
-          // Created from the agent, before the container starts, so a container that cannot
-          // write fails on the mount rather than silently creating a local directory.
-          steps {
-            sh '''
-              set -eu
-              mkdir -p "$A11Y_OUT_DIR/scans" "$A11Y_OUT_DIR/screenshots" "$A11Y_OUT_DIR/shards" \
-                       "$A11Y_OUT_DIR/coverage/claims" "$A11Y_OUT_DIR/coverage/skips"
-              test -w "$A11Y_OUT_DIR/scans" || { echo "EFS path not writable: $A11Y_OUT_DIR"; exit 1; }
-            '''
-          }
-        }
+    stage('Validate accessibility config') {
+      // Cheap, and it fails the build before any browser starts if someone disabled an axe
+      // rule without a reason and an approver, or wrote a suppression nobody can approve.
+      steps {
+        sh '''
+          set -eu
+          docker run --rm -v /jenkins-efs:/jenkins-efs -w /app "$IMAGE_TAG" \
+            node dist/a11y-triage/cli.js validate-ruleset --repo-root /app
+          docker run --rm -v /jenkins-efs:/jenkins-efs -w /app "$IMAGE_TAG" \
+            node dist/a11y-triage/cli.js validate-suppressions --repo-root /app
+        '''
+      }
+    }
 
-        stage('Build docker image') {
-          steps {
-            sh 'docker build -t epsi-playwright:${BUILD_NUMBER} .'
-          }
-        }
+    // -----------------------------------------------------------------------------------
+    // Tests. The EFS path is mounted at the SAME path inside the container, so
+    // A11Y_OUT_DIR is valid in both places and nothing has to translate between them.
+    //
+    // Without this bind mount the scan layer writes inside the container and every
+    // artifact disappears on exit - with no error, because the writes succeed.
+    // -----------------------------------------------------------------------------------
+    stage('Run tests') {
+      steps {
+        sh '''
+          set -eu
+          docker run --rm \
+            -v /jenkins-efs:/jenkins-efs \
+            -w /app \
+            -e A11Y_REPO_ROOT=/app \
+            -e A11Y_OUT_DIR="$A11Y_OUT_DIR" \
+            -e A11Y_SHARD_ID="$A11Y_SHARD_ID" \
+            -e A11Y_BUILD_NUMBER="$A11Y_BUILD_NUMBER" \
+            -e A11Y_MODE="$A11Y_MODE" \
+            -e A11Y_DEDUPE=page \
+            -e A11Y_STEP_ASSERT=warn \
+            -e TEST_ENV="$TEST_ENV" \
+            "$IMAGE_TAG" \
+            npx cucumber-js --tags "$CUCUMBER_TAGS" --format json:cucumber-report.json
+        '''
+      }
+    }
 
-        stage('Run tests') {
-          // THE IMPORTANT BIT for AIDE-508: cucumber runs inside the container, so the EFS
-          // path must be mounted into it and A11Y_OUT_DIR passed through. Without the -v,
-          // the scan layer writes to a path inside the container and every artifact
-          // disappears when it exits - with no error, because the writes succeed.
-          //
-          // Mounting at the same path inside and out keeps A11Y_OUT_DIR valid in both
-          // places, so nothing has to translate between them.
-          steps {
-            sh '''
-              set -eu
-              docker run --rm \
-                -v /jenkins-efs:/jenkins-efs \
-                -e A11Y_OUT_DIR="$A11Y_OUT_DIR" \
-                -e A11Y_SHARD_ID="$A11Y_SHARD_ID" \
-                -e A11Y_BUILD_NUMBER="$A11Y_BUILD_NUMBER" \
-                -e A11Y_REPO_ROOT=/app \
-                -e TEST_ENV="$TEST_ENV" \
-                -e CUCUMBER_TAG="$CUCUMBER_TAG" \
-                -e A11Y_MODE="$A11Y_MODE" \
-                -e A11Y_DEDUPE=page \
-                -e A11Y_STEP_ASSERT=warn \
-                epsi-playwright:${BUILD_NUMBER} \
-                npx cucumber-js --tags "$CUCUMBER_TAG" --format json:cucumber-report.json
-            '''
-          }
-          post {
-            always {
-              // The node is about to be removed. Scan artifacts are already on EFS because
-              // A11Y_OUT_DIR points there; archive the shard manifest so a failed child is
-              // still traceable from the Jenkins UI.
-              sh '''
-                set +e
-                cp -r "$A11Y_OUT_DIR/shards" ./a11y-shards 2>/dev/null
-                echo "a11y scans written by shard $A11Y_SHARD_ID:"
-                ls -1 "$A11Y_OUT_DIR/scans" 2>/dev/null | wc -l
-                echo "pages claimed across this build so far:"
-                ls -1 "$A11Y_OUT_DIR/coverage/claims" 2>/dev/null | wc -l
-              '''
-              archiveArtifacts artifacts: 'a11y-shards/**', allowEmptyArchive: true
-            }
-          }
-        }
+    // -----------------------------------------------------------------------------------
+    // The raw picture, before any model has had an opinion. Comparing this against
+    // review.html afterwards is what makes a triage decision auditable: a difference
+    // between the two pages is always a verdict, never a difference in how they read the
+    // artifacts, because both are built from the same ingest.
+    // -----------------------------------------------------------------------------------
+    stage('Scan report (pre-triage)') {
+      steps {
+        sh '''
+          set -eu
+          docker run --rm -v /jenkins-efs:/jenkins-efs -w /app "$IMAGE_TAG" \
+            node dist/a11y-triage/cli.js scan-report \
+              --repo-root /app \
+              --out "$A11Y_OUT_DIR"
+        '''
+      }
+    }
 
-        // Your existing cucumber report + email stages belong here, unchanged.
-        stage('Cucumber report and notify') {
-          steps {
-            echo 'your existing cucumber-html-reports generation and email attachment steps'
+    // -----------------------------------------------------------------------------------
+    // Triage, after the test container has exited. Runs in the same image, so the agent
+    // needs nothing but docker.
+    //
+    // CREDENTIALS: the container reaches Bedrock through the EC2 instance profile via IMDS.
+    // IMDSv2 defaults to a PUT response hop limit of 1, and docker's bridge network adds a
+    // hop, so a container cannot read the role unless the instance's hop limit is 2:
+    //   aws ec2 modify-instance-metadata-options --instance-id <id> \
+    //     --http-put-response-hop-limit 2 --http-tokens required
+    // The symptom otherwise is a credentials timeout, not a permission error.
+    // -----------------------------------------------------------------------------------
+    stage('Accessibility triage') {
+      steps {
+        sh '''
+          set -eu
+          # A boolean parameter arrives as the STRING "true" or "false", so test the value.
+          # ${A11Y_DRY_RUN:+--dry-run} would expand for "false" too, silently never calling
+          # Bedrock while the build looked like it had.
+          if [ "${A11Y_DRY_RUN:-false}" = "true" ]; then DRY="--dry-run"; else DRY=""; fi
+
+          docker run --rm \
+            -v /jenkins-efs:/jenkins-efs \
+            -w /app \
+            -e AWS_REGION="$AWS_REGION" \
+            -e A11Y_BEDROCK_MODEL_ID="$A11Y_BEDROCK_MODEL_ID" \
+            "$IMAGE_TAG" \
+            node dist/a11y-triage/cli.js run \
+              --repo-root /app \
+              --out "$A11Y_OUT_DIR" \
+              --cache "$A11Y_CACHE_DIR" \
+              $DRY
+        '''
+      }
+    }
+
+    stage('Verify audit chain') {
+      // A broken chain means the log was edited after it was written. That is a finding in
+      // its own right and should never be shrugged off.
+      steps {
+        sh '''
+          set -eu
+          docker run --rm -v /jenkins-efs:/jenkins-efs -w /app "$IMAGE_TAG" \
+            node dist/a11y-triage/cli.js verify-audit --repo-root /app --out "$A11Y_OUT_DIR"
+        '''
+      }
+    }
+
+    // -----------------------------------------------------------------------------------
+    // Collect the two reports into the workspace. emailext's attachmentsPattern is
+    // workspace-relative and cannot reach an absolute EFS path, so the copy is required,
+    // not tidiness.
+    // -----------------------------------------------------------------------------------
+    stage('Collect reports') {
+      steps {
+        sh '''
+          set -eu
+          mkdir -p reports
+          cp "$A11Y_OUT_DIR/review.html"          reports/a11y-review.html
+          cp "$A11Y_OUT_DIR/scan-report.html"     reports/a11y-scan-report.html
+          cp "$A11Y_OUT_DIR/triage-summary.json"  reports/a11y-triage-summary.json
+
+          # your cucumber html report, wherever your existing step writes it
+          if [ -d "$CUKE_REPORT_DIR" ]; then
+            cp -r "$CUKE_REPORT_DIR" reports/cucumber-html-reports
+          fi
+        '''
+        publishHTML(target: [
+          reportDir            : "${env.A11Y_OUT_DIR}",
+          reportFiles          : 'review.html,scan-report.html',
+          reportName           : 'AIDE-508 Accessibility',
+          keepAll              : true,
+          alwaysLinkToLastBuild: true,
+          allowMissing         : true
+        ])
+        archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
+      }
+    }
+
+    stage('Summarise') {
+      steps {
+        script {
+          def s = readJSON file: 'reports/a11y-triage-summary.json'
+          def open = s.bySeverityOpen.collect { k, v -> "${v} ${k}" }.join(', ') ?: 'none'
+          def cov = s.pageCoverage?.enabled
+            ? "${s.pageCoverage.pagesCovered} page(s), ${s.pageCoverage.repeatVisitsSkipped} repeat visit(s) deduped"
+            : 'page dedupe off'
+
+          env.A11Y_MAIL_SUMMARY = """Tags:        ${params.CUCUMBER_TAGS}
+Environment: ${params.ENVIRONMENT}
+Findings:    ${s.uniqueFindings} unique across ${s.totalOccurrences} occurrence(s)
+Open:        ${open}
+Review queue: ${s.reviewQueueSize}
+Coverage:    ${cov}
+Gate preview: ${s.gatePreview.wouldFail ? 'WOULD FAIL - ' + s.gatePreview.reasons.join('; ') : 'would pass'}"""
+
+          currentBuild.description = "A11Y: ${s.uniqueFindings} finding(s), open: ${open}"
+
+          if (s.pageCoverage?.pagesClaimedButNotScanned > 0) {
+            // A page was claimed by a scenario that then died, so this build has NO
+            // evidence for it. Surface it rather than letting a clean report imply
+            // coverage that does not exist.
+            unstable "${s.pageCoverage.pagesClaimedButNotScanned} page state(s) have no accessibility evidence; see page-coverage.json"
+          }
+          if (s.suppressions.invalid > 0) {
+            error "${s.suppressions.invalid} suppression(s) in a11y/suppressions.yaml are invalid and had no effect."
           }
         }
       }
@@ -359,9 +303,27 @@ pipeline {
 
   post {
     always {
+      // Your existing cucumber report generation goes here, unchanged.
+      // e.g. cucumber buildStatus: 'UNSTABLE', fileIncludePattern: '**/cucumber-report.json'
+
       script {
-        if (env.AIDE_ROLE == 'CHILD') {
-          echo "shard ${env.A11Y_SHARD_ID} finished; artifacts under ${env.A11Y_OUT_DIR}"
+        def to = params.EMAIL_TO?.trim()
+        if (to) {
+          emailext(
+            to: to,
+            subject: "${currentBuild.currentResult}: ${env.JOB_NAME} #${env.BUILD_NUMBER} - ${params.CUCUMBER_TAGS} on ${params.ENVIRONMENT}",
+            mimeType: 'text/plain',
+            body: """${env.A11Y_MAIL_SUMMARY ?: 'Triage did not produce a summary; see the build log.'}
+
+Attached: the cucumber report, the accessibility review, and the pre-triage scan report.
+Comparing the scan report against the review shows exactly what triage decided and why.
+
+${env.BUILD_URL}""",
+            attachmentsPattern: 'reports/a11y-review.html,reports/a11y-scan-report.html,reports/cucumber-html-reports/**/*.html',
+            attachLog: false
+          )
+        } else {
+          echo 'EMAIL_TO is empty; skipping the results mail.'
         }
       }
     }
@@ -369,15 +331,24 @@ pipeline {
 }
 
 // ---------------------------------------------------------------------------------------
-// A11Y_MODE is set per child by the parent's REGRESSION_TYPE, via the docker -e above.
-// Add this to the child's environment if you prefer it declared rather than inherited:
+// One consequence worth understanding, since triage now runs per child.
 //
-//   A11Y_MODE = "${params.REGRESSION_TYPE == 'regression' ? 'all' : 'tagged'}"
+// The page claim ledger lives at <A11Y_OUT_DIR>/coverage/claims, and A11Y_OUT_DIR is this
+// run's own folder. So page-level dedupe applies WITHIN this run, not across sibling runs:
+// a page reached by two different tag runs is scanned by both.
 //
-// 'all' makes every scenario a scan candidate, because coverage is page-shaped rather than
-// scenario-shaped; 'tagged' restricts candidates to @a11y scenarios. A11Y_DEDUPE=page then
-// decides WHETHER a candidate is actually scanned: each page+viewport+theme once per parent
-// build, whichever child reaches it first, via the claim ledger in PARENT_BUILD_DIR.
+// What that does and does not cost:
+//   - Browser work is repeated for shared pages. Usually small.
+//   - Bedrock spend is NOT repeated. The verdict cache is keyed by finding fingerprint and
+//     lives outside the build folders, so the second run to see a finding gets a cache hit.
+//     Two runs triaging concurrently can both miss and both call; the cache converges.
+//   - page-coverage.json is per-run, so "pages covered" is this run's number, not the
+//     build's. Sum them across runs if you need a build-wide figure.
+//
+// If you later want one ledger for the whole build while keeping per-run triage outputs,
+// that needs coverageDir() in src/support/a11y/coverage.ts to read its own env var instead
+// of deriving from A11Y_OUT_DIR - a few lines, and then all runs point at the same
+// coverage directory while still writing their verdicts separately.
 // ---------------------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------------------
