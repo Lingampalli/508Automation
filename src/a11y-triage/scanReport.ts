@@ -82,7 +82,10 @@ export function computeScanReport(ingest: IngestResult, opts: ResolvedOptions): 
     for (const c of g.wcagCriteriaFromAxe) critMap.set(c, (critMap.get(c) ?? 0) + 1);
 
     // A finding spans pages; count it once per page it appears on.
-    for (const pk of new Set(g.occurrences.map((o) => o.pageKey))) {
+    // Array.from rather than iterating the Set directly: a bare `for..of` over a Set needs
+    // target es2015+ or downlevelIteration, and this has to compile inside whatever tsconfig
+    // the host framework already has.
+    for (const pk of Array.from(new Set(g.occurrences.map((o) => o.pageKey)))) {
       const p = pageMap.get(pk) ?? { findings: 0, occurrences: 0 };
       p.findings += 1;
       pageMap.set(pk, p);
